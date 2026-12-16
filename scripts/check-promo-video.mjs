@@ -1,19 +1,21 @@
 import { existsSync } from "node:fs";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { spawn } from "node:child_process";
 
 const ROOT = resolve(new URL("..", import.meta.url).pathname);
 const NODE = process.execPath;
 const FFPROBE = existsSync("/opt/homebrew/bin/ffprobe") ? "/opt/homebrew/bin/ffprobe" : "ffprobe";
-const VALIDATION_DIR = resolve(ROOT, ".tmp/promo-video-check");
+await mkdir(resolve(ROOT, ".tmp"), { recursive: true });
+const VALIDATION_DIR = await mkdtemp(resolve(ROOT, ".tmp/promo-video-check-"));
 const INTRO_SECONDS = 3;
 const CASE_DURATION = 2;
-const EXPECTED_DURATION = INTRO_SECONDS + CASE_DURATION;
+const DEFAULT_END_SECONDS = 1;
 
 const cases = [
   {
-    name: "no music",
+    name: "no music, no end screen",
+    endSeconds: 0,
     output: resolve(VALIDATION_DIR, "no-music.mp4"),
     args: ["--size", "5", "--theme", "fresh", "--colors", "4", "--music", "none", "--duration", String(CASE_DURATION), "--seed", "101"],
     expectedAudioStreams: 0,
@@ -49,28 +51,25 @@ const cases = [
   },
 ];
 
-await rm(VALIDATION_DIR, { recursive: true, force: true });
-await mkdir(VALIDATION_DIR, { recursive: true });
-
 try {
   for (const testCase of cases) {
     console.log(`\nChecking ${testCase.name}...`);
     await run(NODE, [
       resolve(ROOT, "scripts/generate-promo-video.mjs"),
       ...testCase.args,
-      "--end-screen",
-      "0",
+      ...(testCase.endSeconds === undefined ? [] : ["--end-screen", String(testCase.endSeconds)]),
       "--output",
       testCase.output,
     ]);
 
+    const expectedDuration = INTRO_SECONDS + CASE_DURATION + (testCase.endSeconds ?? DEFAULT_END_SECONDS);
     const metadata = await probe(testCase.output);
     const duration = Number(metadata.format?.duration ?? 0);
     const audioStreams = metadata.streams.filter((stream) => stream.codec_type === "audio").length;
 
     assert(
-      Math.abs(duration - EXPECTED_DURATION) <= 0.2,
-      `${testCase.name}: expected about ${EXPECTED_DURATION}s, got ${duration.toFixed(3)}s`,
+      Math.abs(duration - expectedDuration) <= 0.2,
+      `${testCase.name}: expected about ${expectedDuration}s, got ${duration.toFixed(3)}s`,
     );
     assert(
       audioStreams === testCase.expectedAudioStreams,

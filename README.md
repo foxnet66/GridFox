@@ -37,6 +37,8 @@ http://127.0.0.1:5173/
 npm run build
 ```
 
+网页构建和 `npm run preview` 使用 `dist/web/`。部署时只发布这个子目录。视频、PDF 和小工具仍按原命令输出，请勿把成品放进会被构建清空的 `dist/web/`。并行导出视频时请分别指定不同的 `--output`。
+
 生成小红书 MP4：
 
 ```bash
@@ -148,3 +150,9 @@ npm run video:check
 ```
 
 该命令会生成两个短样片，检查 `--music none` 是否没有音轨，以及输出时长是否包含 3 秒前导倒计时。
+
+### 共享出题与布局
+
+网页和小工具通过 `shared/grid.mjs` 随机出题。视频和 PDF 使用同一模块的 `createSeededGrid(total, seed)`，传入数字总数和种子即可复现题盘。网页与视频共用 `shared/layouts.mjs` 中的圆盘和迷宫坐标。视频专用布局位于 `scripts/video/geometry.mjs`。
+
+运行 `node --test scripts/layouts.test.mjs` 检查出题和布局，运行 `npm run video:check` 检查成片。

@@ -1,4 +1,26 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { createSeededGrid, mulberry32 } from "../shared/grid.mjs";
+import { describeMazeGuide, describeRadialSegment, getMazeGeometry, getRadialGeometry, polarToCartesian, rotateRadialGeometry } from "../shared/layouts.mjs";
+import { clamp, clampDecimal } from "./video/numbers.mjs";
+import {
+  getMixedGeometry,
+  getHexGeometry,
+  getMosaicGeometry,
+  getVoronoiGeometry,
+  getPebbleGeometry,
+  getBubbleGeometry,
+  getFloatGeometry,
+  getSpiralGeometry,
+  rotateSpiralGeometry,
+  describeSpiralGuide,
+  getWaveGeometry,
+  describeWaveGuides,
+  getDualGeometry,
+  getBreatheGeometry,
+  getStarGeometry,
+  describeStarPaths,
+  describeStarGuides,
+} from "./video/geometry.mjs";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { spawn } from "node:child_process";
@@ -46,11 +68,12 @@ const canvasProfiles = {
       subtitleFont: 38,
       timerTop: 370,
       timerFont: 78,
-      boardLeft: 76,
-      boardTop: 540,
-      boardSize: 928,
-      tallBoardTop: 548,
-      tallBoardHeight: 965,
+      boardLeft: 40,
+      boardTop: 520,
+      boardSize: 1000,
+      boardHeight: 1160,
+      tallBoardTop: 528,
+      tallBoardHeight: 1040,
       creditTop: 1648,
       creditFont: 34,
     },
@@ -88,6 +111,7 @@ const canvasProfiles = {
       boardLeft: 120,
       boardTop: 410,
       boardSize: 840,
+      boardHeight: 840,
       tallBoardTop: 414,
       tallBoardHeight: 874,
       creditTop: 1362,
@@ -119,6 +143,66 @@ const musicProfiles = {
 };
 
 const themes = {
+  warmblue: {
+    ink: "#233e56", paper: "#faf7f0", surface: "#fffdf8",
+    checker: "#e7eceb", checkerDark: "#d5dfdf", primary: "#355970",
+    accent: "#be632e", startColor: "#ca622b", muted: "#727f86", grid: "#b4c3ca",
+    colors: ["#233e56", "#355970", "#be632e", "#6b8a83"],
+    motionRipples: true, rippleColor: "#90a9b6", rippleOpacity: 0.13, halo: false,
+  },
+  bubbles: {
+    ink: "#e2f1f5", paper: "#0b192a", surface: "#112c42",
+    checker: "#15364c", checkerDark: "#112c42", primary: "#8bc5dc",
+    accent: "#ef987b", startColor: "#ef987b", muted: "#92b0c3", grid: "#33566c",
+    colors: ["#e2f1f5", "#8bc5dc", "#ef987b", "#a6cfc6"], halo: false,
+    quietBackground: true,
+  },
+  teal: {
+    ink: "#f3eee2", paper: "#102c2c", surface: "#143333",
+    checker: "#193b3b", checkerDark: "#143333", primary: "#bad9cf",
+    accent: "#efb47f", startColor: "#efb47f", muted: "#9dbbb3", grid: "#365c58",
+    colors: ["#f3eee2", "#bad9cf", "#efb47f", "#9dbbb3"],
+    motionRipples: true, rippleColor: "#8eb8ac", rippleOpacity: 0.12, waveFill: "#1c4240", halo: false,
+  },
+  plum: {
+    ink: "#f4eee4", paper: "#241a30", surface: "#241a30",
+    checker: "#30223e", checkerDark: "#241a30", primary: "#e4d6e9",
+    accent: "#efb27f", startColor: "#efb27f", muted: "#b7a5bf", grid: "#64516e",
+    colors: ["#f4eee4", "#e4d6e9", "#efb27f", "#c6b3d4"],
+    motionArcs: true, halo: false,
+  },
+  sage: {
+    ink: "#244b40", paper: "#faf7ef", surface: "#faf7ef",
+    checker: "#ecefe5", checkerDark: "#d7dfd2", primary: "#355e50",
+    accent: "#bb602b", startColor: "#c46029", muted: "#788277", grid: "#b8c4b5",
+    colors: ["#244b40", "#355e50", "#bb602b", "#66806f"],
+    motionRipples: true, rippleColor: "#93aa96", halo: false,
+  },
+  midnight: {
+    ink: "#ccebf5", paper: "#0c1929", surface: "#102237",
+    checker: "#152a40", checkerDark: "#102237", primary: "#a3dbe9",
+    accent: "#ccebf5", startColor: "#f2c879", muted: "#90afc3", grid: "#36536c",
+    colors: ["#ccebf5", "#a3dbe9", "#d3b68f", "#99c6bc"],
+    motionPalette: ["#769cb5", "#769cb5", "#769cb5"],
+    motionRipples: true, rippleColor: "#769cb5", halo: false,
+  },
+  slate: {
+    ink: "#20364d", paper: "#e7eef2", surface: "#f5f8fa",
+    checker: "#d8e2e9", checkerDark: "#c5d3de", primary: "#315a73",
+    accent: "#bd5b25", timer: "#bd5b25", muted: "#587084", grid: "#91a9b9",
+    colors: ["#20364d", "#315a73", "#bd5b25", "#527d75"],
+    motionPalette: ["#526f85", "#8b694e", "#527d75"], motionRipples: true,
+    shiftDemo: false, halo: false,
+  },
+  cream: {
+    ink: "#352c25", paper: "#f6f2e9", surface: "#fffaf0",
+    checker: "#e5e8d9", checkerDark: "#d6caba",
+    primary: "#496353", accent: "#ac563c", muted: "#756b60", grid: "#948675",
+    colors: ["#352c25", "#496353", "#ac563c", "#526a7b"],
+    pebblePalette: ["#f0dfbd", "#edc5af", "#c8d4bb", "#c4d3db"],
+    pebbleInk: "#352c25", pebbleStroke: "#8a7a65",
+    motionPalette: ["#a78450", "#b46c53", "#748b68"], halo: false,
+  },
   fresh: {
     ink: "#18212f",
     paper: "#fffdf8",
@@ -167,6 +251,7 @@ const themes = {
     grid: "#28496d",
     colors: ["#eff9ff", "#35e7ff", "#ff5a7a", "#75ff92", "#b18cff", "#ffd166", "#36f1cd", "#ff72cf"],
     glow: true,
+    halo: false,
   },
 };
 
@@ -184,15 +269,17 @@ const endScreenSeconds = clamp(Number(args["end-screen"] ?? 1), 0, 5);
 const themeName = String(args.theme ?? dailyChallenge?.theme ?? "fresh");
 const colorCount = clamp(Number(args.colors ?? dailyChallenge?.colors ?? 4), 1, 8);
 const size = clamp(Number(args.size ?? dailyChallenge?.size ?? 6), 4, 7);
+const mosaicGridMode = args["mosaic-grid"] === true || String(args["mosaic-grid"] ?? "false") === "true";
 const order = String(args.order ?? dailyChallenge?.order ?? "asc") === "desc" ? "desc" : "asc";
 const introStyle = String(args["intro-style"] ?? "fast") === "showcase" ? "showcase" : "fast";
+const showIntroSeries = String(args["intro-series"] ?? "true") !== "false";
 const familyMode = args.family === true || String(args.family ?? "false") === "true";
 const followMode = args.follow === true || String(args.follow ?? "false") === "true";
 const requestedFollowStepSeconds = clampDecimal(Number(args["follow-step-seconds"] ?? 0), 0, 10);
 const followHintAt = clampDecimal(Number(args["follow-hint-at"] ?? 0.5), 0.2, 0.85);
 const layoutArg = String(args.layout ?? dailyChallenge?.layout ?? "grid");
 const requestedCellStyle = String(args["cell-style"] ?? "plain");
-const cellStyle = ["checker", "checker-dark"].includes(requestedCellStyle) ? requestedCellStyle : "plain";
+const cellStyle = ["checker", "checker-dark", "outline-mix", "distractors", "peripheral", "tilted", "borderless", "scattered"].includes(requestedCellStyle) ? requestedCellStyle : "plain";
 const layout =
   layoutArg === "voronoi"
     ? "voronoi"
@@ -200,6 +287,10 @@ const layout =
     ? "pebble"
     : layoutArg === "missing"
     ? "missing"
+    : layoutArg === "blink"
+    ? "blink"
+    : layoutArg === "shift"
+    ? "shift"
     : layoutArg === "alphabet"
     ? "alphabet"
     : layoutArg === "redblack"
@@ -249,9 +340,24 @@ const rotation =
     : "none";
 const redBlackRule =
   layout === "redblack" && String(args["redblack-rule"] ?? "basic") === "advanced" ? "advanced" : "basic";
+const blinkInterval = clampDecimal(Number(args["blink-interval"] ?? 4), 2, 10);
+const blinkHiddenSeconds = clampDecimal(
+  Number(args["blink-hidden-seconds"] ?? 1),
+  0.5,
+  Math.max(0.5, blinkInterval - 1),
+);
+const shiftInterval = clampDecimal(Number(args["shift-interval"] ?? 5), 3, 12);
+const dynamicBackground = String(args["dynamic-background"] ?? "true") !== "false";
+const reducedBackgroundMotion = rotation !== "none" || ["shift", "float", "breathe", "star", "wave", "blink", "pebble"].includes(layout);
 const captureFps =
-  followMode
+  dynamicBackground || layout === "pebble"
+    ? clamp(Number(args["capture-fps"] ?? 12), 8, 24)
+    : followMode
     ? clamp(Number(args["capture-fps"] ?? 6), 2, 12)
+    : layout === "shift"
+    ? clamp(Number(args["capture-fps"] ?? 12), 8, 24)
+    : layout === "blink"
+    ? clamp(Number(args["capture-fps"] ?? 4), 2, 12)
     : rotation === "none" && layout !== "float" && layout !== "breathe"
     ? 1
     : clamp(Number(args["capture-fps"] ?? 12), 2, 24);
@@ -278,10 +384,6 @@ const challengeDay = clamp(
 );
 const output = resolve(ROOT, args.output ?? DEFAULT_OUTPUT);
 const theme = themes[themeName] ?? themes.fresh;
-const tempDir = resolve(ROOT, ".tmp/promo-video");
-const framesDir = resolve(tempDir, "frames");
-const chromeProfile = resolve(tempDir, "chrome-profile");
-let completed = false;
 
 if (!existsSync(CHROME)) throw new Error(`Chrome not found at ${CHROME}`);
 if (!existsSync(FFMPEG)) throw new Error(`ffmpeg not found at ${FFMPEG}`);
@@ -290,8 +392,11 @@ if (voiceoverEnabled && !existsSync(SPEECH_SYNTHESIZER)) {
   throw new Error(`Speech synthesizer not found at ${SPEECH_SYNTHESIZER}`);
 }
 
-await cleanupTempDir(tempDir);
-await mkdir(framesDir, { recursive: true });
+await mkdir(resolve(ROOT, ".tmp"), { recursive: true });
+const tempDir = await mkdtemp(resolve(ROOT, ".tmp/promo-video-"));
+const framesDir = resolve(tempDir, "frames");
+const chromeProfile = resolve(tempDir, "chrome-profile");
+await mkdir(framesDir);
 await mkdir(dirname(output), { recursive: true });
 
 const total = getChallengeTotal(size, layout);
@@ -324,15 +429,21 @@ const narration = narrationText
   ? await prepareNarration({ text: narrationText, voiceName, voiceRate })
   : null;
 const voiceoverSeconds = narration ? Math.ceil(narration.duration + 0.35) : 0;
-const countdownStartSeconds = narration
+const demoSeconds = theme.shiftDemo && layout === "shift" ? 3 : 0;
+const countdownStartSeconds = demoSeconds + (narration
   ? Math.min(voiceoverSeconds * voiceCountdownRatio, Math.max(0, voiceoverSeconds - INTRO_SECONDS))
-  : 0;
-const grid = createGrid(total, seed).map((value) => (value === missingNumber ? 0 : value));
+  : 0);
+const grid = createSeededGrid(total, seed).map((value) => (value === missingNumber ? 0 : value));
 const shuffleRoundCount = shuffleInterval > 0 ? Math.ceil(duration / shuffleInterval) : 1;
 const challengeGrids = Array.from({ length: shuffleRoundCount }, (_, roundIndex) =>
-  roundIndex === 0 ? grid : createGrid(total, seed + roundIndex * 0x9e3779b1),
+  roundIndex === 0 ? grid : createSeededGrid(total, seed + roundIndex * 0x9e3779b1),
 );
-const challengeStartSeconds = narration ? voiceoverSeconds : INTRO_SECONDS;
+const shiftRoundCount = layout === "shift" ? Math.ceil(duration / shiftInterval) : 1;
+const shiftGrids = [grid];
+for (let roundIndex = 1; roundIndex < shiftRoundCount; roundIndex += 1) {
+  shiftGrids.push(createShiftedGrid(shiftGrids[roundIndex - 1], seed + roundIndex * 0x51f15e));
+}
+const challengeStartSeconds = demoSeconds + (narration ? voiceoverSeconds : INTRO_SECONDS);
 const totalDurationSeconds = challengeStartSeconds + duration + endScreenSeconds;
 const totalFrames = Math.ceil(totalDurationSeconds * captureFps);
 const chrome = await launchChrome(chromeProfile);
@@ -355,9 +466,25 @@ try {
       shuffleInterval > 0
         ? Math.min(Math.floor(challengeSecond / shuffleInterval), shuffleRoundCount - 1)
         : 0;
+    const shiftRound =
+      layout === "shift"
+        ? Math.min(Math.floor(challengeSecond / shiftInterval), shiftRoundCount - 1)
+        : 0;
+    const shiftPhase = layout === "shift" ? challengeSecond % shiftInterval : shiftInterval;
+    const shiftProgressLinear = shiftRound === 0 ? 1 : clampDecimal(shiftPhase / 1.05, 0, 1);
+    const shiftProgress = shiftProgressLinear * shiftProgressLinear * (3 - 2 * shiftProgressLinear);
     const framePath = resolve(framesDir, `frame-${String(frame).padStart(4, "0")}.png`);
     const html =
-      second < countdownStartSeconds
+      second < demoSeconds
+        ? renderChallengeHtml({
+            elapsedMs: second * 1000, timeUp: false, grid, theme, colorCount, size, order, layout,
+            cellStyle, duration, midpointEffect: false, urgencySeconds: 0, rotation,
+            redBlackRule, seed, shuffleInterval: 0, shuffleRound: 0, shuffleRoundCount: 1,
+            previousGrid: shiftGrids[1], shiftRound: 1,
+            shiftProgress: (() => { const p = clampDecimal((second - 0.4) / 1.6, 0, 1); return p * p * (3 - 2 * p); })(),
+            demoMode: true,
+          })
+        : second < countdownStartSeconds && introStyle === "showcase"
         ? renderVideoIntroHtml({
             introStyle,
             countdown: null,
@@ -382,11 +509,13 @@ try {
         ? renderVideoIntroHtml({
             introStyle,
             countdown:
-              second - countdownStartSeconds < 1
-                ? 3
-                : second - countdownStartSeconds < 2
-                  ? 2
-                  : 1,
+              introStyle === "fast"
+                ? Math.max(1, 3 - Math.floor((second - demoSeconds) / Math.max(0.001, (challengeStartSeconds - demoSeconds) / 3)))
+                : second - countdownStartSeconds < 1
+                  ? 3
+                  : second - countdownStartSeconds < 2
+                    ? 2
+                    : 1,
             day: narration ? challengeDay : null,
             grid,
             theme,
@@ -406,7 +535,10 @@ try {
         : renderChallengeHtml({
             elapsedMs: Math.min(challengeSecond, duration) * 1000,
             timeUp,
-            grid: challengeGrids[shuffleRound],
+            grid: layout === "shift" ? shiftGrids[shiftRound] : challengeGrids[shuffleRound],
+            previousGrid: layout === "shift" && shiftRound > 0 ? shiftGrids[shiftRound - 1] : null,
+            shiftRound,
+            shiftProgress,
             theme,
             colorCount,
             size,
@@ -461,13 +593,9 @@ try {
     "+faststart",
     output,
   ]);
-  completed = true;
 } finally {
   chrome.process.kill("SIGTERM");
   await waitForExit(chrome.process, 2_000);
-}
-
-if (completed) {
   await cleanupTempDir(tempDir);
 }
 
@@ -798,7 +926,7 @@ function renderIntroHtml({
         width: ${metrics.ghostSize}px; height: ${metrics.ghostSize}px;
         opacity: ${theme.glow ? 0.3 : 0.15};
         border: 2px solid ${theme.grid}; border-radius: 22px; overflow: hidden;
-        ${theme.glow ? `filter: drop-shadow(0 0 12px ${theme.primary}33);` : ""}
+        ${theme.halo ? `filter: drop-shadow(0 0 12px ${theme.primary}33);` : ""}
       }
       .intro-motif svg { display: block; width: 100%; height: 100%; overflow: visible; }
       .intro-motif .motif-cell {
@@ -870,7 +998,7 @@ function renderIntroHtml({
       .sound-wave i {
         display: block; width: 7px; border-radius: 999px;
         background: ${theme.glow ? `linear-gradient(180deg, ${theme.primary}, ${theme.accent})` : theme.primary};
-        ${theme.glow ? `box-shadow: 0 0 10px ${theme.primary}88;` : ""}
+        ${theme.halo ? `box-shadow: 0 0 10px ${theme.primary}88;` : ""}
       }
       .sound-wave i:nth-child(1), .sound-wave i:nth-child(5) { height: 16px; opacity: 0.55; }
       .sound-wave i:nth-child(2), .sound-wave i:nth-child(4) { height: 29px; opacity: 0.78; }
@@ -884,7 +1012,7 @@ function renderIntroHtml({
           theme.glow
             ? `background: linear-gradient(90deg, ${theme.primary}, ${theme.accent});
                -webkit-background-clip: text; background-clip: text; color: transparent;
-               filter: drop-shadow(0 0 10px ${theme.primary}55);`
+               filter: ${theme.halo ? `drop-shadow(0 0 10px ${theme.primary}55)` : "none"};`
             : ""
         }
       }
@@ -911,14 +1039,13 @@ function renderIntroHtml({
           ? '<div class="voice-cue"><div class="sound-wave"><i></i><i></i><i></i><i></i><i></i></div><div class="voice-status">请听规则</div></div>'
           : '<div class="status countdown-status">准备开始</div>'
       }
-      <div class="credit">计时挑战@新加坡大小AI玩</div>
     </main>
   </body>
 </html>`;
 }
 
 function renderIntroMotif({ layout, size, total, cellStyle, seed }) {
-  if (["grid", "alphabet", "redblack", "missing", "mixed"].includes(layout)) {
+  if (["grid", "blink", "shift", "alphabet", "redblack", "missing", "mixed"].includes(layout)) {
     const checker = cellStyle === "checker" || cellStyle === "checker-dark";
     const symbol =
       layout === "missing"
@@ -943,7 +1070,7 @@ function renderIntroMotif({ layout, size, total, cellStyle, seed }) {
       <circle class="motif-line" cx="50" cy="50" r="47"></circle>`;
   } else if (layout === "mosaic") {
     viewBox = "0 0 100 104";
-    content = getMosaicGeometry()
+    content = getMosaicGeometry(total, total === size * size ? size : 5)
       .map((cell) => `<polygon class="motif-cell" points="${cell.points}"></polygon>`)
       .join("");
   } else if (layout === "hex") {
@@ -974,7 +1101,7 @@ function renderIntroMotif({ layout, size, total, cellStyle, seed }) {
   } else if (layout === "maze") {
     content = `<rect class="motif-line motif-soft" x="3" y="3" width="94" height="94" rx="5"></rect><path class="motif-line" style="stroke-width:7;opacity:.35" d="${describeMazeGuide()}"></path><path class="motif-line" d="${describeMazeGuide()}"></path>`;
   } else if (layout === "wave") {
-    content = `<rect class="motif-line motif-soft" x="3" y="3" width="94" height="94" rx="5"></rect>${describeWaveGuides()
+    content = `<rect class="motif-line motif-soft" x="3" y="3" width="94" height="94" rx="5"></rect>${describeWaveGuides(total)
       .map((guide) => `<path class="motif-line" style="stroke-width:2" d="${guide}"></path>`)
       .join("")}`;
   } else if (layout === "dual") {
@@ -998,7 +1125,7 @@ function renderIntroMotif({ layout, size, total, cellStyle, seed }) {
         (guide) =>
           `<ellipse class="motif-line motif-soft" cx="50" cy="50" rx="${guide.rx}" ry="${guide.ry}" transform="rotate(${guide.rotate} 50 50)"></ellipse>`,
       )
-      .join("")}${describeStarPaths()
+      .join("")}${describeStarPaths(total)
       .map((path) => `<path class="motif-line" d="${path}"></path>`)
       .join("")}`;
   } else {
@@ -1027,6 +1154,10 @@ function renderChallengeHtml({
   shuffleInterval,
   shuffleRound,
   shuffleRoundCount,
+  previousGrid = null,
+  shiftRound = 0,
+  shiftProgress = 1,
+  demoMode = false,
   introOverlay = null,
   familyMode = false,
   followMode = false,
@@ -1034,6 +1165,12 @@ function renderChallengeHtml({
   const total = getChallengeTotal(size, layout);
   const elapsedSeconds = elapsedMs / 1000;
   const remainingSeconds = Math.max(0, duration - elapsedSeconds);
+  const blinkNumberOpacity = getBlinkNumberOpacity({
+    elapsedSeconds,
+    interval: blinkInterval,
+    hiddenSeconds: blinkHiddenSeconds,
+    disabled: layout !== "blink" || Boolean(introOverlay),
+  });
   const followStepSeconds = duration / total;
   const followStepIndex = Math.min(Math.floor(elapsedSeconds / followStepSeconds), total - 1);
   const followTarget = order === "desc" ? total - followStepIndex : followStepIndex + 1;
@@ -1062,8 +1199,14 @@ function renderChallengeHtml({
     !followMode && !timeUp && urgencySeconds > 0 && remainingSeconds > 0 && remainingSeconds <= urgencySeconds;
   const isCritical = timeUp || (showUrgency && remainingSeconds <= 5);
   const heartbeatExpanded = timeUp || (isCritical && Math.ceil(remainingSeconds) % 2 === 1);
-  const timerColor = isCritical ? theme.colors[2] : showUrgency ? theme.accent : theme.primary;
-  const timerShadow = isCritical ? `0 0 18px ${theme.colors[2]}44` : showUrgency ? `0 0 12px ${theme.accent}2b` : "none";
+  const timerColor = isCritical ? theme.colors[2] : showUrgency ? theme.accent : (theme.timer ?? theme.primary);
+  const timerShadow = theme.halo
+    ? isCritical
+      ? `0 0 18px ${theme.colors[2]}44`
+      : showUrgency
+        ? `0 0 12px ${theme.accent}2b`
+        : "none"
+    : "none";
   const pulseColor = isCritical ? theme.colors[2] : showUrgency ? theme.accent : null;
   const pulseAlpha = isCritical ? (heartbeatExpanded ? "24" : "0d") : "0b";
   const baseBackground = theme.glow
@@ -1080,6 +1223,10 @@ function renderChallengeHtml({
     ? followMode
       ? "跟练完成！"
       : "时间到！"
+    : layout === "blink" && !introOverlay && blinkNumberOpacity < 0.08
+      ? "凭记忆继续"
+    : layout === "shift" && !introOverlay && shiftRound > 0 && shiftProgress < 1
+      ? "位置正在交换"
     : showUrgency
       ? `还剩 ${Math.max(1, Math.ceil(remainingSeconds))} 秒`
       : showShuffleWarning
@@ -1091,9 +1238,48 @@ function renderChallengeHtml({
   const startLabel = getTargetLabel(range.start, layout);
   const endLabel = getTargetLabel(range.end, layout);
   const metrics = canvas.challenge;
-  const gridSize = metrics.boardSize;
+  const douyinSafeGrid =
+    aspect === "9:16" && ["grid", "blink", "shift", "missing", "alphabet", "redblack"].includes(layout);
+  const douyinSafeHex = aspect === "9:16" && layout === "hex";
+  const douyinSafeBreathe = aspect === "9:16" && layout === "breathe";
+  const douyinSafePebble = aspect === "9:16" && layout === "pebble";
+  const douyinSafeRadial = aspect === "9:16" && layout === "radial";
+  const douyinSafeMosaic = aspect === "9:16" && layout === "mosaic";
+  const douyinSafeStar = aspect === "9:16" && layout === "star";
+  const douyinSafeWave = aspect === "9:16" && layout === "wave";
+  const douyinSafeLayout =
+    douyinSafeGrid || douyinSafeHex || douyinSafeBreathe || douyinSafePebble || douyinSafeRadial || douyinSafeMosaic || douyinSafeStar || douyinSafeWave;
+  const gridLeft = douyinSafeGrid || douyinSafeWave ? 80 : douyinSafeStar ? 60 : douyinSafeLayout ? 30 : metrics.boardLeft;
+  const gridTop = douyinSafeMosaic
+    ? (introOverlay ? 520 : 500)
+    : douyinSafeStar || douyinSafeWave
+      ? (introOverlay ? 520 : 500)
+    : douyinSafeLayout
+      ? (introOverlay ? 520 : 470)
+      : metrics.boardTop;
+  const gridSize = douyinSafeGrid ? 720 : douyinSafeWave ? 760 : douyinSafeStar ? 740 : douyinSafeMosaic ? 800 : douyinSafeLayout ? 840 : metrics.boardSize;
+  const gridHeight = douyinSafeMosaic
+    ? Math.round(gridSize * 1.04)
+    : douyinSafeStar || douyinSafeWave
+      ? gridSize
+    : douyinSafeGrid
+      ? 900
+    : douyinSafeBreathe || douyinSafePebble
+    ? gridSize
+    : douyinSafeLayout
+      ? (introOverlay ? 900 : 950)
+      : (metrics.boardHeight ?? gridSize);
+  const hexLeft = douyinSafeHex ? gridLeft : metrics.boardLeft;
+  const hexTop = douyinSafeHex ? gridTop : metrics.tallBoardTop;
+  const hexWidth = douyinSafeHex ? gridSize : metrics.boardSize;
+  const hexHeight = douyinSafeHex ? gridHeight : metrics.tallBoardHeight;
+  const radialLeft = douyinSafeRadial ? 50 : metrics.boardLeft;
+  const radialTop = douyinSafeRadial ? (introOverlay ? 520 : 530) : metrics.boardTop;
+  const radialSize = douyinSafeRadial ? 740 : metrics.boardSize;
   const boardColumns = ["redblack", "alphabet"].includes(layout) ? 5 : size;
-  const cellSize = gridSize / boardColumns;
+  const boardRows = Math.ceil(grid.length / boardColumns);
+  const cellWidth = gridSize / boardColumns;
+  const cellHeight = gridHeight / boardRows;
   const fontSize = Math.round(
     (["redblack", "alphabet"].includes(layout) ? 82 : size >= 7 ? 56 : size >= 6 ? 66 : 82) *
       (gridSize / 928),
@@ -1122,6 +1308,10 @@ function renderChallengeHtml({
       ? `${formatCompactNumber(duration)}秒亲子挑战 · 谁更快？`
       : layout === "missing"
       ? `${formatCompactNumber(duration)}秒挑战 · 找出缺失数字`
+      : layout === "blink"
+      ? `数字会突然消失 · 从 ${startLabel} 找到 ${endLabel}`
+      : layout === "shift"
+      ? `数字会交换位置 · 从 ${startLabel} 找到 ${endLabel}`
       : layout === "redblack"
         ? redBlackRule === "advanced"
           ? `${formatCompactNumber(duration)}秒挑战 · 黑升红降交替`
@@ -1137,7 +1327,7 @@ function renderChallengeHtml({
             const isRed = token > 13;
             const displayNumber = isRed ? token - 13 : token;
             const color = isRed ? theme.colors[2] : theme.ink;
-            return `<div class="cell" style="left:${col * cellSize}px;top:${row * cellSize}px;color:${color}">${displayNumber}</div>`;
+            return `<div class="cell" style="left:${col * cellWidth}px;top:${row * cellHeight}px;color:${color}">${displayNumber}</div>`;
             })
             .join("")}</div>`
       : layout === "missing"
@@ -1153,7 +1343,7 @@ function renderChallengeHtml({
                     : theme.accent
                   : getGridCellTextColor(theme, cellStyle, row, col, number, colorCount, -1);
               const label = number === 0 ? "?" : number;
-              return `<div class="cell" style="left:${col * cellSize}px;top:${row * cellSize}px;color:${color};background:${background}">${label}</div>`;
+              return `<div class="cell" style="left:${col * cellWidth}px;top:${row * cellHeight}px;color:${color};background:${background}">${label}</div>`;
             })
             .join("")}</div>`
       : layout === "alphabet"
@@ -1164,7 +1354,47 @@ function renderChallengeHtml({
               const color = getGridCellTextColor(theme, cellStyle, row, col, number, colorCount, range.start);
               const letter = getTargetLabel(number, layout);
               const background = getCellBackground(theme, cellStyle, row, col);
-              return `<div class="cell" style="left:${col * cellSize}px;top:${row * cellSize}px;color:${color};background:${background}">${letter}</div>`;
+              return `<div class="cell" style="left:${col * cellWidth}px;top:${row * cellHeight}px;color:${color};background:${background}">${letter}</div>`;
+            })
+            .join("")}</div>`
+      : layout === "blink"
+        ? `<div class="grid blink-grid">${grid
+            .map((number, index) => {
+              const row = Math.floor(index / size);
+              const col = index % size;
+              const color = getGridCellTextColor(theme, cellStyle, row, col, number, colorCount, range.start);
+              const background = getCellBackground(theme, cellStyle, row, col);
+              return `<div class="cell" style="left:${col * cellWidth}px;top:${row * cellHeight}px;background:${background};color:${color}"><span class="blink-number" style="opacity:${blinkNumberOpacity.toFixed(3)}">${number}</span></div>`;
+            })
+            .join("")}</div>`
+      : layout === "shift"
+        ? `<div class="grid shift-grid">${grid
+            .map((_, index) => {
+              const row = Math.floor(index / size);
+              const col = index % size;
+              const background = getCellBackground(theme, cellStyle, row, col);
+              return `<div class="shift-slot" style="left:${col * cellWidth}px;top:${row * cellHeight}px;background:${background}"></div>`;
+            })
+            .join("")}${grid
+            .map((number, index) => {
+              const row = Math.floor(index / size);
+              const col = index % size;
+              const previousIndex = previousGrid ? previousGrid.indexOf(number) : index;
+              if (introOverlay) {
+                return `<div class="cell" style="left:${col * cellWidth}px;top:${row * cellHeight}px" aria-hidden="true"></div>`;
+              }
+              const previousRow = Math.floor(previousIndex / size);
+              const previousCol = previousIndex % size;
+              const displayRow = previousRow + (row - previousRow) * shiftProgress;
+              const displayCol = previousCol + (col - previousCol) * shiftProgress;
+              const deltaX = (col - previousCol) * cellWidth;
+              const deltaY = (row - previousRow) * cellHeight;
+              const distance = Math.hypot(deltaX, deltaY);
+              const arc = Math.sin(Math.PI * shiftProgress) * Math.min(cellWidth, cellHeight) * 0.28;
+              const arcX = distance > 0 ? -deltaY / distance * arc : 0;
+              const arcY = distance > 0 ? deltaX / distance * arc : 0;
+              const color = demoMode && previousIndex !== index ? theme.accent : getGridCellTextColor(theme, cellStyle, row, col, number, colorCount, range.start);
+              return `<div class="shift-number" style="left:${displayCol * cellWidth + arcX}px;top:${displayRow * cellHeight + arcY}px;color:${color}">${number}</div>`;
             })
             .join("")}</div>`
       : layout === "radial"
@@ -1180,9 +1410,9 @@ function renderChallengeHtml({
         : layout === "voronoi"
           ? renderVoronoiBoard({ grid, theme, colorCount, startNumber: range.start, seed })
         : layout === "pebble"
-          ? renderPebbleBoard({ grid, theme, colorCount, startNumber: range.start, seed })
+          ? renderPebbleBoard({ grid, theme, colorCount, startNumber: range.start, seed, elapsedMs })
         : layout === "mosaic"
-          ? renderMosaicBoard({ grid, theme, colorCount, startNumber: range.start })
+          ? renderMosaicBoard({ grid, theme, colorCount, startNumber: range.start, size })
         : layout === "float"
           ? renderFloatBoard({ grid, theme, colorCount, startNumber: range.start, elapsedMs })
           : layout === "spiral"
@@ -1205,8 +1435,8 @@ function renderChallengeHtml({
                     : layout === "star"
                       ? renderStarBoard({ grid, theme, colorCount, startNumber: range.start })
                       : layout === "mixed"
-                        ? renderMixedBoard({ grid, theme, colorCount, startNumber: range.start })
-          : `<div class="grid">${grid
+                        ? renderMixedBoard({ grid, size, theme, colorCount, startNumber: range.start })
+          : `<div class="grid${["borderless", "scattered"].includes(cellStyle) ? " borderless" : ""}">${grid
               .map((number, index) => {
                 const row = Math.floor(index / size);
                 const col = index % size;
@@ -1216,7 +1446,21 @@ function renderChallengeHtml({
                 const followStyle = followClass
                   ? `;--follow-reveal:${followReveal.toFixed(3)};color:color-mix(in srgb, ${color} ${(100 - followReveal * 72).toFixed(1)}%, ${theme.accent})`
                   : `;color:${color}`;
-                return `<div class="cell${followClass}" style="left:${col * cellSize}px;top:${row * cellSize}px;background:${background}${followStyle}">${number}</div>`;
+                const outlineClass = cellStyle === "outline-mix" && (number % 4 < 2) ? " outline-number" : "";
+                const symbols = ["A", "X", "S", "B", "△", "○", "◇", "T", "+", "Y"];
+                const distractions = cellStyle === "distractors"
+                  ? Array.from({ length: 3 + number % 2 }, (_, slot) => {
+                      const x = (slot % 2 === 0 ? 20 : 76) + ((number * 7 + slot * 3) % 9 - 4);
+                      const y = slot < 2 ? 16 : 84;
+                      const tint = theme.colors[(number + slot + index) % colorCount];
+                      return `<span class="distractor" style="left:${x}%;top:${y}%;color:${tint};font-size:${Math.round(fontSize * (0.6 + ((number + slot) % 4) * 0.05))}px;transform:translate(-50%,-50%) rotate(${((number + slot * 7) % 5 - 2) * 8}deg)">${symbols[(number * 3 + index + slot * 3) % symbols.length]}</span>`;
+                    }).join("")
+                  : "";
+                const tilt = cellStyle === "tilted" ? (mulberry32(Math.trunc(seed) ^ (number * 7919))() < 0.5 ? -1 : 1) * (8 + number % 8) : 0;
+                const positionRandom = mulberry32(Math.trunc(seed) ^ (index * 997 + 0x53434154));
+                const offsetX = cellStyle === "scattered" ? (positionRandom() - 0.5) * cellWidth * 0.30 : 0;
+                const offsetY = cellStyle === "scattered" ? (positionRandom() - 0.5) * cellHeight * 0.30 : 0;
+                return `<div class="cell${followClass}${outlineClass}" style="left:${col * cellWidth + offsetX}px;top:${row * cellHeight + offsetY}px;background:${background}${followStyle}">${distractions}<span style="display:inline-block;transform:rotate(${tilt}deg)">${introOverlay ? "" : number}</span></div>`;
               })
               .join("")}</div>`;
 
@@ -1238,10 +1482,11 @@ function renderChallengeHtml({
         position: relative; width: ${WIDTH}px; height: ${HEIGHT}px; color: ${theme.ink};
         background: ${stageBackground};
       }
+      .peripheral-motion { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
       .brand {
         position: absolute; top: ${metrics.brandTop}px; left: 0; width: 100%;
         text-align: center; color: ${theme.primary}; font-size: ${metrics.brandFont}px; font-weight: 900;
-        ${theme.glow ? `text-shadow: 0 0 14px ${theme.primary}66;` : ""}
+        ${theme.halo ? `text-shadow: 0 0 14px ${theme.primary}66;` : ""}
       }
       .title {
         position: absolute; top: ${metrics.titleTop}px; left: 0; width: 100%;
@@ -1263,6 +1508,59 @@ function renderChallengeHtml({
         color: ${theme.muted}; font-size: ${aspect === "3:4" ? 48 : 56}px;
         letter-spacing: 0.08em; text-shadow: none;
       }
+      .stage.douyin-safe:not(.fast-intro) .title { display: none; }
+      .stage.douyin-safe:not(.fast-intro) .brand {
+        top: 270px; left: 30px; width: 840px; font-size: 32px;
+        letter-spacing: 0.08em;
+      }
+      .stage.douyin-safe:not(.fast-intro) .timer {
+        top: 326px; left: 30px; width: 840px; font-size: 72px;
+      }
+      .stage.douyin-safe:not(.fast-intro) .subtitle {
+        top: 420px; left: 30px; width: 840px; font-size: 28px;
+      }
+      .stage.douyin-safe.layout-hex:not(.fast-intro) .brand {
+        top: 254px; font-size: 42px;
+      }
+      .stage.douyin-safe.layout-breathe:not(.fast-intro) .brand {
+        top: 254px; font-size: 42px;
+      }
+      .stage.douyin-safe.layout-pebble:not(.fast-intro) .brand {
+        top: 254px; font-size: 42px;
+      }
+      .stage.douyin-safe.layout-radial:not(.fast-intro) .brand {
+        top: 254px; font-size: 42px;
+      }
+      .stage.douyin-safe.layout-mosaic:not(.fast-intro) .brand {
+        top: 254px; font-size: 42px;
+      }
+      .stage.douyin-safe.layout-star:not(.fast-intro) .brand {
+        top: 254px; font-size: 42px;
+      }
+      .stage.douyin-safe.layout-wave:not(.fast-intro) .brand {
+        top: 254px; font-size: 42px;
+      }
+      .stage.douyin-safe.layout-wave:not(.fast-intro) .subtitle {
+        top: 414px; font-size: 34px;
+      }
+      .stage.douyin-safe.layout-hex:not(.fast-intro) .subtitle,
+      .stage.douyin-safe.layout-breathe:not(.fast-intro) .subtitle,
+      .stage.douyin-safe.layout-pebble:not(.fast-intro) .subtitle {
+        top: 414px; font-size: 34px;
+      }
+      .stage.douyin-safe.layout-radial:not(.fast-intro) .subtitle {
+        top: 414px; font-size: 34px;
+      }
+      .stage.douyin-safe.layout-mosaic:not(.fast-intro) .subtitle {
+        top: 414px; font-size: 34px;
+      }
+      .stage.douyin-safe.layout-star:not(.fast-intro) .subtitle {
+        top: 414px; font-size: 34px;
+      }
+      .stage.douyin-safe:not(.fast-intro) .milestone {
+        top: 414px; left: 450px;
+      }
+      .stage.douyin-safe:not(.fast-intro):has(.milestone) .subtitle { display: none; }
       .milestone {
         position: absolute; top: ${Math.round(metrics.timerTop + metrics.timerFont * 1.15)}px; left: 50%;
         transform: translateX(-50%); min-width: 180px; padding: 7px 20px 8px;
@@ -1271,10 +1569,10 @@ function renderChallengeHtml({
         font-size: ${aspect === "3:4" ? 25 : 29}px; font-weight: 900;
       }
       .grid {
-        position: absolute; left: ${metrics.boardLeft}px; top: ${metrics.boardTop}px;
-        width: ${metrics.boardSize}px; height: ${metrics.boardSize}px;
+        position: absolute; left: ${gridLeft}px; top: ${gridTop}px;
+        width: ${gridSize}px; height: ${gridHeight}px;
         border: 3px solid ${theme.grid}; border-radius: 18px; overflow: hidden; background: ${theme.surface};
-        ${theme.glow ? `box-shadow: 0 0 18px ${theme.primary}28, inset 0 0 28px ${theme.primary}0c;` : ""}
+        ${theme.halo ? `box-shadow: 0 0 18px ${theme.primary}28, inset 0 0 28px ${theme.primary}0c;` : ""}
       }
       .mixed {
         position: absolute; left: ${metrics.boardLeft}px; top: ${metrics.boardTop}px;
@@ -1282,18 +1580,18 @@ function renderChallengeHtml({
         border: 3px solid ${theme.grid}; border-radius: 18px; overflow: hidden; background: ${theme.surface};
       }
       .radial {
-        position: absolute; left: ${metrics.boardLeft}px; top: ${metrics.boardTop}px;
-        width: ${metrics.boardSize}px; height: ${metrics.boardSize}px;
-        filter: drop-shadow(0 14px 34px rgba(24, 33, 47, 0.1));
+        position: absolute; left: ${radialLeft}px; top: ${radialTop}px;
+        width: ${radialSize}px; height: ${radialSize}px;
+        filter: ${theme.glow ? (theme.halo ? `drop-shadow(0 0 22px ${theme.primary}24)` : "none") : "drop-shadow(0 14px 34px rgba(24, 33, 47, 0.1))"};
       }
       .hex {
-        position: absolute; left: ${metrics.boardLeft}px; top: ${metrics.tallBoardTop}px;
-        width: ${metrics.boardSize}px; height: ${metrics.tallBoardHeight}px;
+        position: absolute; left: ${hexLeft}px; top: ${hexTop}px;
+        width: ${hexWidth}px; height: ${hexHeight}px;
         filter: ${theme.glow ? "none" : "drop-shadow(0 14px 34px rgba(24, 33, 47, 0.1))"};
       }
       .mosaic {
-        position: absolute; left: ${metrics.boardLeft}px; top: ${metrics.tallBoardTop}px;
-        width: ${metrics.boardSize}px; height: ${metrics.tallBoardHeight}px;
+        position: absolute; left: ${douyinSafeMosaic ? gridLeft : metrics.boardLeft}px; top: ${douyinSafeMosaic ? gridTop : metrics.tallBoardTop}px;
+        width: ${douyinSafeMosaic ? gridSize : metrics.boardSize}px; height: ${douyinSafeMosaic ? gridHeight : metrics.tallBoardHeight}px;
         filter: ${theme.glow ? "none" : "drop-shadow(0 14px 34px rgba(24, 33, 47, 0.1))"};
       }
       .voronoi {
@@ -1302,20 +1600,20 @@ function renderChallengeHtml({
         filter: ${theme.glow ? "none" : "drop-shadow(0 14px 34px rgba(24, 33, 47, 0.1))"};
       }
       .pebble {
-        position: absolute; left: ${metrics.boardLeft}px; top: ${metrics.boardTop}px;
-        width: ${metrics.boardSize}px; height: ${metrics.boardSize}px;
-        border-radius: 28px; overflow: hidden; background: #6f8fa5;
+        position: absolute; left: ${douyinSafePebble ? gridLeft : metrics.boardLeft}px; top: ${douyinSafePebble ? gridTop : metrics.boardTop}px;
+        width: ${douyinSafePebble ? gridSize : metrics.boardSize}px; height: ${douyinSafePebble ? gridSize : metrics.boardSize}px;
+        border-radius: 28px; overflow: hidden; background: ${theme.pebbleStroke ?? "#6f8fa5"};
         filter: ${theme.glow ? "none" : "drop-shadow(0 14px 34px rgba(24, 33, 47, 0.1))"};
       }
       .float {
         position: absolute; left: ${metrics.boardLeft}px; top: ${metrics.boardTop + 38}px;
-        width: ${metrics.boardSize}px; height: ${Math.round(metrics.boardSize * 0.86)}px;
+        width: ${metrics.boardSize}px; height: ${Math.round(metrics.boardSize * (total <= 25 ? 1 : 0.86))}px;
         filter: ${theme.glow ? "none" : "drop-shadow(0 14px 34px rgba(24, 33, 47, 0.1))"};
       }
       .spiral {
-        position: absolute; left: ${metrics.boardLeft}px; top: ${metrics.boardTop}px;
-        width: ${metrics.boardSize}px; height: ${metrics.boardSize}px;
-        filter: ${theme.glow ? "none" : "drop-shadow(0 14px 34px rgba(24, 33, 47, 0.1))"};
+        position: absolute; left: ${metrics.boardLeft - (aspect === "3:4" && total <= 25 ? metrics.boardSize * 0.05 : 0)}px; top: ${metrics.boardTop}px;
+        width: ${metrics.boardSize * (aspect === "3:4" && total <= 25 ? 1.1 : 1)}px; height: ${metrics.boardSize * (aspect === "3:4" && total <= 25 ? 1.1 : 1)}px;
+        filter: none;
       }
       .maze {
         position: absolute; left: ${metrics.boardLeft}px; top: ${metrics.boardTop}px;
@@ -1323,9 +1621,9 @@ function renderChallengeHtml({
         filter: drop-shadow(0 14px 34px rgba(24, 33, 47, 0.1));
       }
       .wave {
-        position: absolute; left: ${metrics.boardLeft}px; top: ${metrics.boardTop}px;
-        width: ${metrics.boardSize}px; height: ${metrics.boardSize}px;
-        filter: drop-shadow(0 14px 34px rgba(24, 33, 47, 0.1));
+        position: absolute; left: ${douyinSafeWave ? gridLeft : metrics.boardLeft}px; top: ${douyinSafeWave ? gridTop : metrics.boardTop}px;
+        width: ${douyinSafeWave ? gridSize : metrics.boardSize}px; height: ${douyinSafeWave ? gridSize : metrics.boardSize}px;
+        filter: ${theme.glow ? "none" : "drop-shadow(0 14px 34px rgba(24, 33, 47, 0.1))"};
       }
       .dual {
         position: absolute; left: ${metrics.boardLeft}px; top: ${metrics.boardTop}px;
@@ -1333,13 +1631,13 @@ function renderChallengeHtml({
         filter: ${theme.glow ? "none" : "drop-shadow(0 14px 34px rgba(24, 33, 47, 0.1))"};
       }
       .breathe {
-        position: absolute; left: ${metrics.boardLeft}px; top: ${metrics.boardTop}px;
-        width: ${metrics.boardSize}px; height: ${metrics.boardSize}px;
+        position: absolute; left: ${douyinSafeBreathe ? gridLeft : metrics.boardLeft}px; top: ${douyinSafeBreathe ? gridTop : metrics.boardTop}px;
+        width: ${douyinSafeBreathe ? gridSize : metrics.boardSize}px; height: ${douyinSafeBreathe ? gridSize : metrics.boardSize}px;
         filter: drop-shadow(0 14px 34px rgba(24, 33, 47, 0.1));
       }
       .star {
-        position: absolute; left: ${metrics.boardLeft}px; top: ${metrics.boardTop}px;
-        width: ${metrics.boardSize}px; height: ${metrics.boardSize}px;
+        position: absolute; left: ${douyinSafeStar ? gridLeft : metrics.boardLeft}px; top: ${douyinSafeStar ? gridTop : metrics.boardTop}px;
+        width: ${douyinSafeStar ? gridSize : metrics.boardSize}px; height: ${douyinSafeStar ? gridSize : metrics.boardSize}px;
         filter: drop-shadow(0 14px 34px rgba(24, 33, 47, 0.1));
       }
       .radial svg { display: block; width: 100%; height: 100%; overflow: visible; }
@@ -1354,16 +1652,28 @@ function renderChallengeHtml({
       .dual svg { display: block; width: 100%; height: 100%; overflow: visible; }
       .breathe svg { display: block; width: 100%; height: 100%; overflow: visible; }
       .star svg { display: block; width: 100%; height: 100%; overflow: visible; }
-      .radial path { fill: white; stroke: ${theme.grid}; stroke-width: 0.42; }
-      .radial .center { fill: ${theme.paper}; stroke: ${theme.grid}; stroke-width: 0.6; }
+      .radial path {
+        fill: ${theme.glow ? theme.surface : "white"};
+        stroke: ${theme.glow ? theme.primary : theme.grid};
+        stroke-opacity: ${theme.glow ? 0.58 : 1}; stroke-width: ${theme.glow ? 0.48 : 0.42};
+      }
+      ${theme.glow ? `.radial .ring-1 path { fill: ${theme.checkerDark}; }
+      .radial .ring-2 path { fill: ${theme.checker}; }
+      ${theme.halo ? `.radial path { filter: drop-shadow(0 0 0.24px ${theme.primary}); }` : ""}` : ""}
+      .radial .center {
+        fill: ${theme.paper}; stroke: ${theme.glow ? theme.accent : theme.grid};
+        stroke-width: ${theme.glow ? 0.85 : 0.6};
+        ${theme.halo ? `filter: drop-shadow(0 0 1.1px ${theme.accent});` : ""}
+      }
       .radial text {
         dominant-baseline: middle; text-anchor: middle;
         font-size: 5.4px; font-weight: 950;
+        ${theme.halo ? `filter: drop-shadow(0 0 0.42px ${theme.primary});` : ""}
       }
       .hex polygon {
         stroke: ${theme.glow ? theme.primary : theme.ink}; stroke-width: ${theme.glow ? 0.42 : 0.5};
         stroke-opacity: ${theme.glow ? 0.62 : 1}; stroke-linejoin: round;
-        ${theme.glow ? `filter: drop-shadow(0 0 0.18px ${theme.primary});` : ""}
+        ${theme.halo ? `filter: drop-shadow(0 0 0.18px ${theme.primary});` : ""}
       }
       .hex text {
         dominant-baseline: middle; text-anchor: middle;
@@ -1373,22 +1683,22 @@ function renderChallengeHtml({
       .mosaic polygon {
         stroke: ${theme.glow ? theme.primary : theme.grid}; stroke-width: ${theme.glow ? 0.42 : 0.55};
         stroke-opacity: ${theme.glow ? 0.62 : 1}; stroke-linejoin: round;
-        ${theme.glow ? `filter: drop-shadow(0 0 0.18px ${theme.primary});` : ""}
+        ${theme.halo ? `filter: drop-shadow(0 0 0.18px ${theme.primary});` : ""}
       }
       .mosaic text {
         dominant-baseline: middle; text-anchor: middle;
-        font-size: 7.1px; font-weight: 950;
+        font-size: ${douyinSafeMosaic ? 8.5 : 7.1}px; font-weight: 950;
         ${theme.glow ? "filter: none;" : ""}
       }
       .voronoi polygon {
         stroke: ${theme.glow ? theme.primary : theme.grid}; stroke-width: ${theme.glow ? 0.38 : 0.52};
         stroke-opacity: ${theme.glow ? 0.58 : 1}; stroke-linejoin: round;
-        ${theme.glow ? `filter: drop-shadow(0 0 0.14px ${theme.primary});` : ""}
+        ${theme.halo ? `filter: drop-shadow(0 0 0.14px ${theme.primary});` : ""}
       }
       .voronoi .outline {
         fill: none; stroke: ${theme.glow ? theme.primary : theme.grid}; stroke-width: ${theme.glow ? 0.62 : 0.75};
         stroke-opacity: ${theme.glow ? 0.84 : 1};
-        ${theme.glow ? `filter: drop-shadow(0 0 0.24px ${theme.primary});` : ""}
+        ${theme.halo ? `filter: drop-shadow(0 0 0.24px ${theme.primary});` : ""}
       }
       .voronoi text {
         dominant-baseline: middle; text-anchor: middle;
@@ -1400,12 +1710,12 @@ function renderChallengeHtml({
       }
       .pebble text {
         dominant-baseline: middle; text-anchor: middle;
-        font-size: 5.45px; font-weight: 950;
+        font-size: 6.25px; font-weight: 950;
       }
       .float .panel {
         fill: ${theme.surface}; stroke: ${theme.glow ? theme.primary : theme.grid}; stroke-width: 0.35;
         stroke-opacity: ${theme.glow ? 0.46 : 1};
-        ${theme.glow ? `filter: drop-shadow(0 0 0.16px ${theme.primary});` : ""}
+        ${theme.halo ? `filter: drop-shadow(0 0 0.16px ${theme.primary});` : ""}
       }
       .float .grid-line {
         stroke: ${theme.glow ? theme.primary : theme.grid};
@@ -1413,25 +1723,26 @@ function renderChallengeHtml({
       }
       .float circle {
         stroke: ${theme.primary}; stroke-opacity: 0.42; stroke-width: 0.45;
-        filter: ${theme.glow ? `drop-shadow(0 0 0.28px ${theme.primary})` : "drop-shadow(0 1px 1px rgba(24, 33, 47, 0.15))"};
+        filter: ${theme.glow ? (theme.halo ? `drop-shadow(0 0 0.28px ${theme.primary})` : "none") : "drop-shadow(0 1px 1px rgba(24, 33, 47, 0.15))"};
       }
       .float text {
         dominant-baseline: middle; text-anchor: middle;
-        font-size: 5.15px; font-weight: 950;
+        font-size: ${total <= 25 ? 6.4 : 5.15}px; font-weight: 950;
         ${theme.glow ? "filter: none;" : ""}
       }
       .spiral .guide {
-        fill: none; stroke: ${theme.primary}; stroke-opacity: 0.22;
+        fill: none; stroke: ${theme.primary}; stroke-opacity: 0.34;
         stroke-width: 0.52; stroke-linecap: round; stroke-linejoin: round;
-        ${theme.glow ? `filter: drop-shadow(0 0 0.22px ${theme.primary}); stroke-opacity: 0.42;` : ""}
+        ${theme.halo ? `filter: drop-shadow(0 0 0.22px ${theme.primary});` : ""}
+        ${theme.glow ? "stroke-opacity: 0.42;" : ""}
       }
       .spiral circle {
         fill: ${theme.surface}; stroke: ${theme.primary}; stroke-opacity: 0.42; stroke-width: 0.45;
-        filter: ${theme.glow ? `drop-shadow(0 0 0.3px ${theme.primary})` : "drop-shadow(0 1px 1px rgba(24, 33, 47, 0.14))"};
+        filter: none;
       }
       .spiral text {
         dominant-baseline: middle; text-anchor: middle;
-        font-size: 5.05px; font-weight: 950;
+        font-size: ${total <= 25 ? 5.9 : 5.05}px; font-weight: 950;
         ${theme.glow ? "filter: none;" : ""}
       }
       .maze .panel { fill: white; stroke: ${theme.grid}; stroke-width: 0.45; }
@@ -1451,31 +1762,31 @@ function renderChallengeHtml({
         dominant-baseline: middle; text-anchor: middle;
         font-size: 5.05px; font-weight: 950;
       }
-      .wave .panel { fill: white; stroke: ${theme.grid}; stroke-width: 0.45; }
+      .wave .panel { fill: ${theme.surface}; stroke: ${theme.glow ? theme.primary : theme.grid}; stroke-width: 0.45; }
       .wave .guide {
         fill: none; stroke: ${theme.primary}; stroke-opacity: 0.24; stroke-width: 2.4;
         stroke-linecap: round; stroke-linejoin: round;
       }
       .wave circle {
-        fill: white; stroke: ${theme.primary}; stroke-opacity: 0.46; stroke-width: 0.5;
-        filter: drop-shadow(0 1px 1px rgba(24, 33, 47, 0.14));
+        fill: ${theme.waveFill ?? (theme.glow ? theme.paper : "white")}; stroke: ${theme.primary}; stroke-opacity: ${theme.glow ? 0.72 : 0.46}; stroke-width: 0.5;
+        filter: ${theme.glow || theme.waveFill ? "none" : "drop-shadow(0 1px 1px rgba(24, 33, 47, 0.14))"};
       }
       .wave text {
         dominant-baseline: middle; text-anchor: middle;
-        font-size: 5.05px; font-weight: 950;
+        font-size: ${Math.min(5.8, 30.3 / Math.sqrt(total))}px; font-weight: 950;
       }
       .dual .panel {
         fill: ${theme.surface};
         stroke: ${theme.glow ? theme.primary : theme.grid};
         stroke-width: ${theme.glow ? 0.52 : 0.45};
         stroke-opacity: ${theme.glow ? 0.68 : 1};
-        ${theme.glow ? `filter: drop-shadow(0 0 0.2px ${theme.primary});` : ""}
+        ${theme.halo ? `filter: drop-shadow(0 0 0.2px ${theme.primary});` : ""}
       }
       .dual .divider {
         stroke: ${theme.primary}; stroke-opacity: ${theme.glow ? 0.62 : 0.18};
         stroke-width: ${theme.glow ? 0.62 : 0.8};
         stroke-dasharray: 2.6 2.6;
-        ${theme.glow ? `filter: drop-shadow(0 0 0.16px ${theme.primary});` : ""}
+        ${theme.halo ? `filter: drop-shadow(0 0 0.16px ${theme.primary});` : ""}
       }
       .dual .dual-grid-cell {
         fill: ${theme.surface}; fill-opacity: ${theme.glow ? 0.82 : 1};
@@ -1488,17 +1799,27 @@ function renderChallengeHtml({
         font-size: 5.75px; font-weight: 950;
         ${theme.glow ? "filter: none;" : ""}
       }
-      .breathe .panel { fill: white; stroke: ${theme.grid}; stroke-width: 0.45; }
-      .breathe .grid-line { stroke: ${theme.primary}; stroke-opacity: 0.13; stroke-width: 0.2; }
+      .breathe .panel {
+        fill: ${theme.surface}; stroke: ${theme.glow ? theme.primary : theme.grid};
+        stroke-opacity: ${theme.glow ? 0.62 : 1}; stroke-width: 0.45;
+      }
+      .breathe .grid-line {
+        stroke: ${theme.primary}; stroke-opacity: ${theme.glow ? 0.24 : 0.13}; stroke-width: 0.2;
+      }
       .breathe circle {
-        fill: white; stroke: ${theme.primary}; stroke-opacity: 0.48; stroke-width: 0.5;
-        filter: drop-shadow(0 1px 1px rgba(24, 33, 47, 0.14));
+        fill: ${theme.glow ? theme.paper : theme.surface}; stroke: ${theme.primary};
+        stroke-opacity: ${theme.glow ? 0.78 : 0.48}; stroke-width: 0.5;
+        filter: ${theme.glow ? (theme.halo ? `drop-shadow(0 0 0.7px ${theme.primary})` : "none") : "drop-shadow(0 1px 1px rgba(24, 33, 47, 0.14))"};
       }
       .breathe text {
         dominant-baseline: middle; text-anchor: middle;
-        font-size: 5.15px; font-weight: 950;
+        font-size: 5.25px; font-weight: 900;
+        filter: none; text-rendering: geometricPrecision;
       }
-      .star .panel { fill: white; stroke: ${theme.grid}; stroke-width: 0.45; }
+      .star .panel {
+        fill: ${theme.surface}; stroke: ${theme.glow ? theme.primary : theme.grid};
+        stroke-opacity: ${theme.glow ? 0.62 : 1}; stroke-width: 0.45;
+      }
       .star .guide {
         fill: none; stroke: ${theme.primary}; stroke-opacity: 0.22; stroke-width: 0.62;
         stroke-dasharray: 2.3 2.3;
@@ -1508,28 +1829,57 @@ function renderChallengeHtml({
         stroke-linecap: round; stroke-linejoin: round;
       }
       .star circle {
-        fill: white; stroke: ${theme.primary}; stroke-opacity: 0.48; stroke-width: 0.5;
-        filter: drop-shadow(0 1px 1px rgba(24, 33, 47, 0.14));
+        fill: ${theme.glow ? theme.paper : "white"}; stroke: ${theme.primary};
+        stroke-opacity: ${theme.glow ? 0.72 : 0.48}; stroke-width: 0.5;
+        filter: ${theme.glow ? "none" : "drop-shadow(0 1px 1px rgba(24, 33, 47, 0.14))"};
       }
       .star text {
         dominant-baseline: middle; text-anchor: middle;
-        font-size: 4.75px; font-weight: 950;
+        font-size: ${douyinSafeStar ? 5.25 : 4.75}px; font-weight: 950;
       }
       .cell {
-        position: absolute; width: ${cellSize}px; height: ${cellSize}px;
+        position: absolute; width: ${cellWidth}px; height: ${cellHeight}px;
         display: flex; align-items: center; justify-content: center;
         border-right: 2px solid ${theme.grid}; border-bottom: 2px solid ${theme.grid};
         font-size: ${fontSize}px; font-weight: 900; line-height: 1;
-        ${theme.glow ? "text-shadow: 0 0 7px currentColor;" : ""}
+        ${theme.halo ? "text-shadow: 0 0 7px currentColor;" : ""}
+      }
+      .distractor {
+        position: absolute; opacity: 0.82;
+        font-weight: 800; line-height: 1; text-shadow: none; pointer-events: none;
+      }
+      .fast-intro .distractor { visibility: hidden; }
+      .cell.outline-number {
+        -webkit-text-fill-color: transparent;
+        -webkit-text-stroke: 2.5px currentColor;
+        text-shadow: none;
+      }
+      .grid.borderless, .grid.borderless .cell {
+        border: 0; border-radius: 0; background: transparent !important; box-shadow: none;
       }
       .cell.follow-current {
         z-index: 2;
+      }
+      .blink-number {
+        display: inline-block;
+      }
+      .shift-slot,
+      .shift-number {
+        position: absolute; width: ${cellWidth}px; height: ${cellHeight}px;
+      }
+      .shift-slot {
+        border-right: 2px solid ${theme.grid}; border-bottom: 2px solid ${theme.grid};
+      }
+      .shift-number {
+        z-index: 2; display: flex; align-items: center; justify-content: center;
+        font-size: ${fontSize}px; font-weight: 900; line-height: 1;
+        ${theme.halo ? "text-shadow: 0 0 7px currentColor;" : ""}
       }
       .cell.follow-current::after {
         content: ""; position: absolute; inset: 0; pointer-events: none;
         opacity: var(--follow-reveal, 0);
         background: ${theme.accent}1f;
-        box-shadow: inset 0 0 0 ${aspect === "3:4" ? 7 : 8}px ${theme.accent}, 0 0 28px ${theme.accent}55;
+        box-shadow: inset 0 0 0 ${aspect === "3:4" ? 7 : 8}px ${theme.accent}${theme.halo ? `, 0 0 28px ${theme.accent}55` : ""};
       }
       .mixed-cell {
         position: absolute; display: flex; align-items: center; justify-content: center;
@@ -1544,7 +1894,10 @@ function renderChallengeHtml({
       .footer.finish {
         color: ${theme.primary};
         font-size: ${aspect === "3:4" ? 32 : 38}px; font-weight: 900; letter-spacing: 0.04em;
-        ${theme.glow ? `text-shadow: 0 0 12px ${theme.primary}55;` : ""}
+        ${theme.halo ? `text-shadow: 0 0 12px ${theme.primary}55;` : ""}
+      }
+      .stage.douyin-safe:not(.fast-intro) .footer {
+        top: 1502px; left: 30px; width: 840px; font-size: 30px;
       }
       .fast-intro .grid, .fast-intro .mixed, .fast-intro .radial, .fast-intro .hex,
       .fast-intro .mosaic, .fast-intro .voronoi, .fast-intro .pebble, .fast-intro .float, .fast-intro .spiral,
@@ -1566,18 +1919,19 @@ function renderChallengeHtml({
         border-radius: 50%;
         background: ${theme.primary};
         opacity: ${theme.glow ? 0.3 : 0.18};
-        box-shadow: ${theme.glow ? `0 0 16px ${theme.primary}70` : "none"};
+        box-shadow: ${theme.halo ? `0 0 16px ${theme.primary}70` : "none"};
       }
       .fast-intro .cell:nth-child(4n + 2)::after,
       .fast-intro .mixed-cell:nth-child(4n + 2)::after {
         background: ${theme.accent};
-        box-shadow: ${theme.glow ? `0 0 14px ${theme.accent}88` : "none"};
+        box-shadow: ${theme.halo ? `0 0 14px ${theme.accent}88` : "none"};
       }
       .fast-intro svg text {
         fill: transparent !important;
         stroke: transparent !important;
         filter: none !important;
       }
+      .fast-intro .peripheral-motion text { fill: #527087 !important; }
       .intro-series {
         position: absolute; z-index: 10; top: ${aspect === "3:4" ? 58 : 92}px;
         left: 12%; width: 76%; display: flex; align-items: center; justify-content: space-between;
@@ -1602,6 +1956,23 @@ function renderChallengeHtml({
         left: 0; width: 100%; text-align: center; color: ${theme.muted};
         font-size: ${aspect === "3:4" ? 34 : 40}px; font-weight: 850; letter-spacing: 0.04em;
       }
+      .stage.douyin-safe.fast-intro .intro-series,
+      .stage.douyin-safe.fast-intro .intro-project,
+      .stage.douyin-safe.fast-intro .intro-hook {
+        left: 30px; width: 840px;
+      }
+      .stage.douyin-safe.fast-intro .intro-project { top: 278px; }
+      .stage.douyin-safe.fast-intro .intro-hook { top: 392px; }
+      .stage.douyin-safe.layout-wave .brand,
+      .stage.douyin-safe.layout-wave .timer,
+      .stage.douyin-safe.layout-wave .subtitle,
+      .stage.douyin-safe.layout-wave .footer,
+      .stage.douyin-safe.layout-wave .intro-project,
+      .stage.douyin-safe.layout-wave .intro-hook,
+      .stage.douyin-safe.layout-wave .intro-series {
+        left: 80px; width: 760px;
+      }
+      .stage.douyin-safe.layout-wave:not(.fast-intro) .footer { top: 1390px; }
       .intro-focus-card {
         position: absolute; z-index: 12; left: 50%;
         top: ${metrics.boardTop - (aspect === "3:4" ? 76 : 102)}px;
@@ -1611,7 +1982,7 @@ function renderChallengeHtml({
         color: ${theme.primary}; background: ${theme.paper}e8;
         text-align: center; font-size: ${aspect === "3:4" ? 42 : 48}px;
         font-weight: 950; letter-spacing: 0.16em;
-        box-shadow: 0 18px 50px ${theme.paper}99${theme.glow ? `, 0 0 22px ${theme.primary}33` : ""};
+        box-shadow: 0 18px 50px ${theme.paper}99${theme.halo ? `, 0 0 22px ${theme.primary}33` : ""};
       }
       .intro-focus-card::before {
         content: ""; display: inline-block; width: 34px; height: 24px; margin-right: 22px;
@@ -1621,7 +1992,7 @@ function renderChallengeHtml({
       }
       .intro-launch {
         position: absolute; z-index: 12;
-        left: 50%; top: ${metrics.boardTop + gridSize / 2}px;
+        left: ${gridLeft + gridSize / 2}px; top: ${gridTop + gridHeight / 2}px;
         transform: translate(-50%, -50%);
         width: ${aspect === "3:4" ? 440 : 500}px;
         padding: ${aspect === "3:4" ? "28px 30px" : "34px 34px"};
@@ -1633,7 +2004,7 @@ function renderChallengeHtml({
         width: ${aspect === "3:4" ? 410 : 470}px; height: ${aspect === "3:4" ? 410 : 470}px;
         border-radius: 50%;
         background: radial-gradient(circle, ${theme.paper}fa 0 34%, ${theme.paper}d9 50%, ${theme.paper}00 74%);
-        ${theme.glow ? `box-shadow: 0 0 70px ${theme.primary}1f;` : ""}
+        ${theme.halo ? `box-shadow: 0 0 70px ${theme.primary}1f;` : ""}
       }
       .intro-ready {
         width: 100%; display: flex; align-items: center; justify-content: center;
@@ -1653,7 +2024,7 @@ function renderChallengeHtml({
         border: ${aspect === "3:4" ? 10 : 11}px solid ${theme.grid};
         border-top-color: ${theme.accent}; border-radius: 50%;
         background: ${theme.paper}e8;
-        box-shadow: 0 14px 36px ${theme.paper}8f${theme.glow ? `, 0 0 30px ${theme.primary}36` : ""};
+        box-shadow: 0 14px 36px ${theme.paper}8f${theme.halo ? `, 0 0 30px ${theme.primary}36` : ""};
       }
       .intro-count {
         position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
@@ -1667,8 +2038,14 @@ function renderChallengeHtml({
     </style>
   </head>
   <body>
-    <main class="stage${introOverlay ? " fast-intro" : ""}">
-      ${introOverlay ? `<div class="intro-series${introOverlay.day ? "" : " centered"}"><span>${familyMode ? "亲子专注力训练" : "每日舒尔特训练"}</span>${introOverlay.day ? `<span class="intro-day">DAY ${introOverlay.day}</span>` : ""}</div><div class="intro-project">${introProjectLabel}</div><div class="intro-hook">${introHook}</div>` : `<div class="brand">${
+    <main class="stage${introOverlay ? " fast-intro" : ""}${douyinSafeLayout ? " douyin-safe" : ""}${layout === "hex" ? " layout-hex" : ""}${layout === "breathe" ? " layout-breathe" : ""}${layout === "pebble" ? " layout-pebble" : ""}${layout === "radial" ? " layout-radial" : ""}${layout === "mosaic" ? " layout-mosaic" : ""}${layout === "star" ? " layout-star" : ""}${layout === "wave" ? " layout-wave" : ""}">
+      ${dynamicBackground ? renderPeripheralMotion(
+        elapsedSeconds * (reducedBackgroundMotion ? 0.65 : 1),
+        Math.min(gridLeft, metrics.boardLeft - (layout === "spiral" && aspect === "3:4" && total <= 25 ? metrics.boardSize * 0.05 : 0), radialLeft, hexLeft),
+        Math.max(gridTop + gridHeight, metrics.boardTop + metrics.boardSize, metrics.tallBoardTop + metrics.tallBoardHeight, radialTop + radialSize, hexTop + hexHeight),
+        reducedBackgroundMotion ? 0.45 : 1,
+      ) : ""}
+      ${introOverlay ? `${showIntroSeries ? `<div class="intro-series${introOverlay.day ? "" : " centered"}"><span>${familyMode ? "亲子专注力训练" : "每日舒尔特训练"}</span>${introOverlay.day ? `<span class="intro-day">DAY ${introOverlay.day}</span>` : ""}</div>` : ""}<div class="intro-project">${introProjectLabel}</div><div class="intro-hook">${introHook}</div>` : `<div class="brand">${
         followMode
           ? "舒尔特节奏跟练"
           : familyMode
@@ -1679,10 +2056,26 @@ function renderChallengeHtml({
           ? redBlackRule === "advanced"
             ? "红黑进阶舒尔特挑战"
             : "红黑交替舒尔特挑战"
+          : layout === "blink"
+            ? "闪隐舒尔特挑战"
+          : layout === "shift"
+            ? "移位舒尔特挑战"
           : layout === "missing"
             ? "缺失数字舒尔特挑战"
           : layout === "voronoi"
             ? "变形舒尔特挑战"
+          : layout === "grid" && cellStyle === "peripheral"
+            ? "外围流光舒尔特挑战"
+          : layout === "grid" && cellStyle === "distractors"
+            ? "干扰符号舒尔特挑战"
+          : layout === "grid" && cellStyle === "scattered"
+            ? "错落数字舒尔特挑战"
+          : layout === "grid" && cellStyle === "borderless"
+            ? "无边框舒尔特挑战"
+          : layout === "grid" && cellStyle === "tilted"
+            ? "倾斜数字舒尔特挑战"
+          : layout === "grid" && cellStyle === "outline-mix"
+            ? "空心实心舒尔特挑战"
           : layout === "grid" && cellStyle === "checker-dark"
             ? "高难棋盘舒尔特挑战"
           : layout === "grid" && cellStyle === "checker"
@@ -1700,7 +2093,7 @@ function renderChallengeHtml({
                 : layout === "pebble"
                   ? "流体舒尔特挑战"
                 : layout === "float"
-                  ? "浮球舒尔特挑战"
+                  ? total <= 25 ? "数字气泡舒尔特挑战" : "浮球舒尔特挑战"
                   : layout === "spiral"
                     ? rotation === "none"
                       ? "螺旋舒尔特挑战"
@@ -1719,10 +2112,16 @@ function renderChallengeHtml({
                                 ? "大小混排舒尔特挑战"
                 : "舒尔特方格挑战"
       }</div><div class="title">${
-        followMode
+        demoMode
+          ? "注意，这两个数字会换位"
+          : followMode
           ? `现在找 <span>${followTarget}</span>`
           : familyMode
           ? `家长和孩子，谁先找到 <span>${endLabel}</span>？`
+          : layout === "blink"
+          ? `数字会消失，凭记忆从 <span>${startLabel}</span> 找到 <span>${endLabel}</span>`
+          : layout === "shift"
+          ? (theme.motionNumbers || theme.motionRipples) ? `每${formatCompactNumber(shiftInterval)}秒，两个数字<span>换位</span>` : `数字会移动，持续追踪到 <span>${endLabel}</span>`
           : layout === "missing"
           ? "找出 <span>缺失的数字</span>"
           : layout === "redblack"
@@ -1731,10 +2130,20 @@ function renderChallengeHtml({
             : "红黑交替，从 <span class=\"black-sequence\">1</span> 找到 <span class=\"black-sequence\">13</span>"
           : `请按顺序从 <span>${startLabel}</span> 找到 <span>${endLabel}</span>`
       }</div><div class="subtitle">${
-        followMode
+        demoMode
+          ? "橙色数字演示 · 正式挑战从1找到25"
+          : followMode
           ? "先自己找 · 亮起后跟随"
           : familyMode
           ? "分别记下完成时间，看看今天谁更快"
+          : cellStyle === "peripheral"
+          ? "忽略外围变化，从1找到25"
+          : cellStyle === "distractors"
+          ? "只找数字，忽略符号 · 不要暂停"
+          : layout === "blink"
+          ? `每 ${formatCompactNumber(blinkInterval)} 秒闪隐一次 · 不要暂停`
+          : layout === "shift"
+          ? (theme.motionNumbers || theme.motionRipples) ? `从 ${startLabel} 找到 ${endLabel} · 不要暂停` : `每 ${formatCompactNumber(shiftInterval)} 秒交换位置 · 不要暂停`
           : layout === "missing"
           ? `1 到 ${total} 中，少了哪一个？`
           : layout === "redblack"
@@ -1743,16 +2152,18 @@ function renderChallengeHtml({
             : "黑 1 → 红 1 → 黑 2 → 红 2…最后找到黑 13"
           : shuffleInterval > 0
             ? `第 ${shuffleRound + 1}/${shuffleRoundCount} 轮 · 每 ${formatCompactNumber(shuffleInterval)} 秒刷新后从 ${startLabel} 重新开始`
+            : douyinSafeLayout
+              ? `从 ${startLabel} 找到 ${endLabel} · 不要暂停`
             : `从 ${startLabel} 到 ${endLabel}，看看你需要多久`
       }</div><div class="timer${followMode ? " follow" : ""}">${
-        followMode ? `${String(followStepIndex + 1).padStart(2, "0")} / ${total}` : formatTime(elapsedMs)
+        demoMode ? "准备开始" : followMode ? `${String(followStepIndex + 1).padStart(2, "0")} / ${total}` : formatTime(elapsedMs)
       }</div>${milestoneText ? `<div class="milestone">${milestoneText}</div>` : ""}`}
       ${board}
       ${
         introOverlay
           ? introOverlay.voiceoverText
-            ? '<div class="intro-focus-card">请听规则</div><div class="intro-credit">计时挑战@新加坡大小AI玩</div>'
-            : `<div class="intro-launch"><div class="intro-ready">马上开始</div><div class="intro-count-ring"><div class="intro-count">${introOverlay.countdown}</div></div></div><div class="intro-credit">计时挑战@新加坡大小AI玩</div>`
+            ? '<div class="intro-focus-card">请听规则</div>'
+            : `<div class="intro-launch"><div class="intro-ready">马上开始</div><div class="intro-count-ring"><div class="intro-count">${introOverlay.countdown}</div></div></div>`
           : `<div class="footer${timeUp ? " finish" : ""}">${
               timeUp
                 ? followMode
@@ -1762,7 +2173,9 @@ function renderChallengeHtml({
                   : "请记下自己的进度，明天继续哦"
                 : followMode
                   ? "跟随节奏 · 不用追求速度"
-                  : "计时挑战@新加坡大小AI玩"
+                  : douyinSafeLayout
+                    ? `找到 ${endLabel} 时，记住你的用时`
+                    : ""
             }</div>`
       }
     </main>
@@ -1770,8 +2183,72 @@ function renderChallengeHtml({
 </html>`;
 }
 
-function renderMixedBoard({ grid, theme, colorCount, startNumber }) {
-  const size = 6;
+function renderPeripheralMotion(seconds, left, boardBottom, intensity = 1) {
+  if (theme.quietBackground) return "";
+  const palette = theme.motionPalette ?? ["#20d6ed", "#ed59c5", "#65e49c"];
+  const margin = 22;
+  const strip = Math.max(0, left - margin);
+  if (theme.motionArcs) {
+    const arcs = Array.from({ length: 3 }, (_, i) => {
+      const x = i === 1 ? WIDTH + 125 : -140;
+      const y = 540 + i * 220 + Math.sin(seconds * 0.22 + i * 2) * 65;
+      const radius = 225 + Math.sin(seconds * 0.16 + i) * 30;
+      return `<ellipse cx="${x}" cy="${y}" rx="${radius}" ry="${radius * 1.15}" fill="none" stroke="${i === 1 ? "#c5a4cc" : "#d1b8d5"}" stroke-width="${i === 1 ? 16 : 10}" opacity=".13"/>`;
+    }).join("");
+    return `<svg class="peripheral-motion" viewBox="0 0 ${WIDTH} ${HEIGHT}" aria-hidden="true"><defs><clipPath id="plum-arc-clip"><rect y="410" width="${strip}" height="${HEIGHT - 510}"/><rect x="${WIDTH - strip}" y="410" width="${strip}" height="${HEIGHT - 510}"/></clipPath></defs><g clip-path="url(#plum-arc-clip)">${arcs}</g></svg>`;
+  }
+  if (theme.motionRipples) {
+    const top = 410;
+    const bottom = Math.min(boardBottom, HEIGHT - 100);
+    const waves = Array.from({ length: 8 }, (_, i) => {
+      const side = i % 2;
+      const phase = (seconds / 11 + Math.floor(i / 2) / 4 + side * 0.16) % 1;
+      const radius = 130 + phase * 230;
+      const x = side ? WIDTH + 115 : -115;
+      const y = top + (bottom - top) * (side ? 0.68 : 0.32);
+      const opacity = Math.sin(Math.PI * phase) * (theme.rippleOpacity ?? 0.23);
+      return `<ellipse cx="${x}" cy="${y}" rx="${radius}" ry="${radius * 1.08}" fill="none" stroke="${theme.rippleColor ?? "#7895a8"}" stroke-width="6" opacity="${opacity.toFixed(3)}"/>`;
+    }).join("");
+    return `<svg class="peripheral-motion" viewBox="0 0 ${WIDTH} ${HEIGHT}" aria-hidden="true"><defs><clipPath id="ripple-clip"><rect y="${top}" width="${strip}" height="${bottom - top}"/><rect x="${WIDTH - strip}" y="${top}" width="${strip}" height="${bottom - top}"/></clipPath></defs><g clip-path="url(#ripple-clip)">${waves}</g></svg>`;
+  }
+  if (theme.motionNumbers) {
+    const rainTop = 420;
+    const rainBottom = Math.min(boardBottom, HEIGHT - 120);
+    const travel = Math.max(1, rainBottom - rainTop);
+    const words = ["FOCUS", "CALM", "FLOW", "PAUSE", "CLEAR", "EASE"];
+    const digits = Array.from({ length: 6 }, (_, i) => {
+      const x = i % 2 ? WIDTH - strip / 2 : strip / 2;
+      const y = rainTop + ((Math.floor(i / 2) * travel / 3 + seconds * 32 + (i % 2) * 123) % travel);
+      const fade = Math.min(1, (y - rainTop) / 110, (rainBottom - y) / 110);
+      // Rotate the whole word, preserving normal letter order and spacing.
+      // Its short dimension fits the margin without squeezing the typography.
+      const angle = i % 2 ? 90 : -90;
+      return `<text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle" font-family="Georgia,Times New Roman,serif" font-size="44" font-style="italic" font-weight="400" letter-spacing="2" fill="#527087" opacity="${(0.23 * fade).toFixed(3)}" transform="rotate(${angle} ${x} ${y})">${words[i]}</text>`;
+    }).join("");
+    return `<svg class="peripheral-motion" viewBox="0 0 ${WIDTH} ${HEIGHT}" aria-hidden="true"><defs><clipPath id="digit-rain-clip"><rect y="${rainTop}" width="${strip}" height="${travel}"/><rect x="${WIDTH - strip}" y="${rainTop}" width="${strip}" height="${travel}"/></clipPath></defs><g clip-path="url(#digit-rain-clip)">${digits}</g></svg>`;
+  }
+  if (theme.motionLines) {
+    const lines = Array.from({ length: 10 }, (_, i) => {
+      const x = i % 2 ? WIDTH - strip / 2 : strip / 2;
+      const y = (i * 157 + seconds * 44) % (HEIGHT + 180) - 90;
+      return `<path d="M ${x - 15} ${y - 50} Q ${x + 22} ${y} ${x - 8} ${y + 65}" fill="none" stroke="${palette[i % 3]}" stroke-width="3"/>`;
+    }).join("");
+    return `<svg class="peripheral-motion" viewBox="0 0 ${WIDTH} ${HEIGHT}" aria-hidden="true"><defs><clipPath id="line-clip"><rect width="${strip}" height="${HEIGHT}"/><rect x="${WIDTH - strip}" width="${strip}" height="${HEIGHT}"/><rect y="${boardBottom + margin}" width="${WIDTH}" height="${HEIGHT}"/></clipPath></defs><g clip-path="url(#line-clip)" opacity="${intensity * 0.8}">${lines}</g></svg>`;
+  }
+  const dots = Array.from({ length: 14 }, (_, i) => {
+    const side = i % 2;
+    const x = side ? WIDTH - strip / 2 : strip / 2;
+    const y = (i * 137 + seconds * (i % 3 === 0 ? -65 : 48) + HEIGHT * 100) % HEIGHT;
+    return `<circle cx="${x + Math.sin(seconds * 0.7 + i) * 12}" cy="${y}" r="${8 + i % 4 * 3}" fill="${palette[i % 3]}" opacity=".75"/>`;
+  }).join("");
+  const bands = [0, 1].map(i => {
+    const y = (seconds * 90 + i * HEIGHT / 2) % (HEIGHT + 280) - 140;
+    return `<path d="M 0 ${y} Q ${WIDTH / 2} ${y + 180} ${WIDTH} ${y - 40}" fill="none" stroke="${palette[i]}" stroke-width="46" opacity=".32"/>`;
+  }).join("");
+  return `<svg class="peripheral-motion" viewBox="0 0 ${WIDTH} ${HEIGHT}" aria-hidden="true"><defs><clipPath id="peripheral-clip"><rect width="${strip}" height="${HEIGHT}"/><rect x="${WIDTH - strip}" width="${strip}" height="${HEIGHT}"/><rect y="${boardBottom + margin}" width="${WIDTH}" height="${HEIGHT}"/></clipPath></defs><g clip-path="url(#peripheral-clip)" opacity="${intensity}">${bands}${dots}<path d="M 0 ${HEIGHT - 60} Q ${WIDTH / 2} ${HEIGHT - 160 + Math.sin(seconds * .8) * 70} ${WIDTH} ${HEIGHT - 60}" fill="none" stroke="${palette[0]}" stroke-width="10" opacity=".5"/></g></svg>`;
+}
+
+function renderMixedBoard({ grid, size, theme, colorCount, startNumber }) {
   const boardSize = canvas.challenge.boardSize;
   const cellSize = boardSize / size;
   const geometry = getMixedGeometry();
@@ -1806,7 +2283,7 @@ function renderRadialBoard({ grid, theme, colorCount, startNumber, rotationDeg }
           </g>`;
         })
         .join("");
-      return `<g>${ringCells}</g>`;
+      return `<g class="radial-ring ring-${ring}">${ringCells}</g>`;
     })
     .join("");
 
@@ -1841,8 +2318,8 @@ function renderHexBoard({ grid, theme, colorCount, startNumber }) {
   </div>`;
 }
 
-function renderMosaicBoard({ grid, theme, colorCount, startNumber }) {
-  const geometry = getMosaicGeometry();
+function renderMosaicBoard({ grid, theme, colorCount, startNumber, size }) {
+  const geometry = getMosaicGeometry(grid.length, grid.length === size * size ? size : 5);
   const cells = grid
     .map((number, index) => {
       const cellGeometry = geometry[index];
@@ -1864,15 +2341,15 @@ function renderMosaicBoard({ grid, theme, colorCount, startNumber }) {
   </div>`;
 }
 
-function renderPebbleBoard({ grid, theme, colorCount, startNumber, seed }) {
-  const geometry = getPebbleGeometry(grid.length, seed);
-  const fillPalette = ["#cbe9f1", "#cdebd9", "#f2c7c3", "#f5d7ae", "#d7d0f2"];
+function renderPebbleBoard({ grid, theme, colorCount, startNumber, seed, elapsedMs = 0 }) {
+  const geometry = getPebbleGeometry(grid.length, seed, elapsedMs);
+  const fillPalette = theme.pebblePalette ?? ["#cce5ec", "#d1e6db", "#ecd2cf", "#eddbbd", "#dbd5eb"];
   const cells = grid
     .map((number, index) => {
       const cellGeometry = geometry[index];
-      const color = "#102435";
+      const color = theme.pebbleInk ?? "#102435";
       const fill = fillPalette[number % fillPalette.length];
-      const stroke = "#173a4d";
+      const stroke = theme.pebbleStroke ?? "#173a4d";
       return `<g>
         <path d="${cellGeometry.path}" fill="${fill}" stroke="${stroke}"></path>
         <text x="${cellGeometry.labelX.toFixed(3)}" y="${(cellGeometry.labelY + 0.35).toFixed(3)}" fill="${color}">${number}</text>
@@ -1913,6 +2390,15 @@ function renderVoronoiBoard({ grid, theme, colorCount, startNumber, seed }) {
 }
 
 function renderFloatBoard({ grid, theme, colorCount, startNumber, elapsedMs }) {
+  if (grid.length <= 25) {
+    const geometry = getBubbleGeometry(elapsedMs, grid.length);
+    return `<div class="float"><svg viewBox="0 0 100 100" aria-label="数字气泡舒尔特数字盘">${grid.map((number, i) => {
+      const { x, y, radius } = geometry[i];
+      const color = getNumberColor(theme, number, colorCount, startNumber);
+      const stroke = number === startNumber ? theme.accent : theme.primary;
+      return `<g><circle cx="${x}" cy="${y}" r="${radius}" fill="${theme.surface}" style="stroke:${stroke};stroke-opacity:.65;stroke-width:.36;filter:none"/><path d="M ${x-radius*.67} ${y-radius*.22} A ${radius*.7} ${radius*.7} 0 0 1 ${x-radius*.22} ${y-radius*.67}" fill="none" stroke="${stroke}" stroke-width=".3" opacity=".5"/><text x="${x}" y="${y+.25}" fill="${color}">${number}</text></g>`;
+    }).join("")}</svg></div>`;
+  }
   const geometry = getFloatGeometry(elapsedMs);
   const gridLines = [
     ...Array.from(
@@ -2003,8 +2489,8 @@ function renderMazeBoard({ grid, theme, colorCount, startNumber }) {
 }
 
 function renderWaveBoard({ grid, theme, colorCount, startNumber }) {
-  const geometry = getWaveGeometry();
-  const guides = describeWaveGuides();
+  const geometry = getWaveGeometry(grid.length);
+  const guides = describeWaveGuides(grid.length);
   const cells = grid
     .map((number, index) => {
       const cellGeometry = geometry[index];
@@ -2081,15 +2567,16 @@ function renderBreatheBoard({ grid, theme, colorCount, startNumber, elapsedMs })
 }
 
 function renderStarBoard({ grid, theme, colorCount, startNumber }) {
-  const geometry = getStarGeometry();
+  const geometry = getStarGeometry(grid.length);
+  const nodeRadius = aspect === "9:16" ? (grid.length <= 25 ? 4.2 : 3.9) : null;
   const guides = describeStarGuides();
-  const paths = describeStarPaths();
+  const paths = describeStarPaths(grid.length);
   const cells = grid
     .map((number, index) => {
       const cellGeometry = geometry[index];
       const color = getNumberColor(theme, number, colorCount, startNumber);
       return `<g>
-        <circle cx="${cellGeometry.x.toFixed(3)}" cy="${cellGeometry.y.toFixed(3)}" r="${cellGeometry.radius}"></circle>
+        <circle cx="${cellGeometry.x.toFixed(3)}" cy="${cellGeometry.y.toFixed(3)}" r="${nodeRadius ?? cellGeometry.radius}"></circle>
         <text x="${cellGeometry.x.toFixed(3)}" y="${(cellGeometry.y + 0.28).toFixed(3)}" fill="${color}">${number}</text>
       </g>`;
     })
@@ -2119,15 +2606,6 @@ function getRotationDegrees(rotation, elapsedMs, layout = "radial") {
   return 0;
 }
 
-function rotateRadialGeometry(geometry, degrees) {
-  return {
-    ...geometry,
-    startAngle: geometry.startAngle + degrees,
-    endAngle: geometry.endAngle + degrees,
-    labelAngle: geometry.labelAngle + degrees,
-  };
-}
-
 async function setHtml(client, html) {
   const tree = await client.send("Page.getFrameTree");
   await client.send("Page.setDocumentContent", {
@@ -2141,13 +2619,13 @@ async function setHtml(client, html) {
 }
 
 async function launchChrome(userDataDir) {
-  const port = 9300 + Math.floor(Math.random() * 1000);
+  let port;
   let stderr = "";
   const child = spawn(CHROME, [
     "--headless=new",
     "--disable-gpu",
     "--no-first-run",
-    `--remote-debugging-port=${port}`,
+    "--remote-debugging-port=0",
     `--user-data-dir=${userDataDir}`,
     "about:blank",
   ], { stdio: ["ignore", "ignore", "pipe"] });
@@ -2158,7 +2636,7 @@ async function launchChrome(userDataDir) {
   });
 
   try {
-    await waitForChrome(port, child);
+    port = await waitForChrome(userDataDir, child);
   } catch (error) {
     child.kill("SIGTERM");
     const detail = stderr.trim().split("\n").slice(-3).join("\n");
@@ -2168,16 +2646,18 @@ async function launchChrome(userDataDir) {
   return { port, process: child };
 }
 
-async function waitForChrome(port, child) {
+async function waitForChrome(userDataDir, child) {
   const started = Date.now();
   while (Date.now() - started < 10_000) {
     if (child.exitCode !== null) throw new Error(`Chrome exited with code ${child.exitCode}`);
     try {
-      const response = await fetch(`http://127.0.0.1:${port}/json/version`);
-      if (response.ok) return;
+      const info = await readFile(resolve(userDataDir, "DevToolsActivePort"), "utf8");
+      const port = Number(info.split("\n")[0]);
+      if (port > 0 && (await fetch(`http://127.0.0.1:${port}/json/version`)).ok) return port;
     } catch {
-      await sleep(100);
+      // Chrome writes the port file asynchronously during startup.
     }
+    await sleep(100);
   }
   throw new Error("Timed out waiting for Chrome DevTools");
 }
@@ -2220,66 +2700,43 @@ function createCdpClient(url) {
   };
 }
 
-function createGrid(total, seed) {
-  const random = mulberry32(seed);
-  const values = Array.from({ length: total }, (_, index) => index + 1);
-  for (let index = values.length - 1; index > 0; index -= 1) {
-    const swapIndex = Math.floor(random() * (index + 1));
-    [values[index], values[swapIndex]] = [values[swapIndex], values[index]];
-  }
-  return values;
-}
-
-function getMixedGeometry() {
-  const pattern = [
-    58, 48, 70, 52, 62, 50,
-    54, 66, 48, 58, 56, 72,
-    68, 54, 62, 50, 76, 58,
-    52, 72, 50, 66, 58, 48,
-    62, 56, 70, 54, 58, 50,
-    48, 62, 52, 76, 58, 68,
-  ];
-
-  return pattern.map((fontSize) => ({
-    fontSize,
-    fontWeight: fontSize >= 60 ? 950 : 900,
-  }));
-}
-
 function getChallengeTotal(size, layout) {
   if (layout === "alphabet") return 25;
   if (layout === "redblack") return 25;
-  if (layout === "mixed") return 36;
-  if (layout === "star") return 36;
+  if (layout === "mixed") return size * size;
+  if (layout === "star") return size * size;
   if (layout === "breathe") return 36;
   if (layout === "dual") return 36;
-  if (layout === "wave") return 36;
+  if (layout === "wave") return size * size;
   if (layout === "maze") return 36;
   if (layout === "spiral") return size * size;
-  if (layout === "float") return 36;
+  if (layout === "float") return size * size;
   if (layout === "voronoi") return 36;
   if (layout === "pebble") return size * size;
-  return layout === "hex" || layout === "mosaic" ? 30 : size * size;
+  if (layout === "mosaic") return mosaicGridMode ? size * size : 30;
+  return layout === "hex" ? 30 : size * size;
 }
 
 function getProjectLabel({ layout, size, total, followMode = false }) {
   if (followMode) return `舒尔特节奏跟练 ${size}×${size}`;
+  if (layout === "blink") return `闪隐舒尔特 ${size}×${size}`;
+  if (layout === "shift") return `移位舒尔特 ${size}×${size}`;
   if (layout === "missing") return `缺失数字舒尔特 ${size}×${size}`;
   if (layout === "alphabet") return "字母舒尔特 A～Y";
   if (layout === "redblack") return "红黑交替舒尔特 5×5";
   if (layout === "radial") return `圆盘舒尔特 ${total}`;
   if (layout === "hex") return "蜂巢舒尔特 30";
-  if (layout === "mosaic") return "变形舒尔特 30";
-  if (layout === "pebble") return `流体舒尔特 ${total}`;
+  if (layout === "mosaic") return total === size * size ? `变形舒尔特 ${size}×${size}` : "变形舒尔特 30";
+  if (layout === "pebble") return `流体舒尔特 ${size}×${size}`;
   if (layout === "voronoi") return "变形舒尔特 36";
-  if (layout === "float") return "浮球舒尔特 36";
+  if (layout === "float") return total <= 25 ? `数字气泡舒尔特 ${total}` : `浮球舒尔特 ${total}`;
   if (layout === "spiral") return `螺旋舒尔特 ${total}`;
   if (layout === "maze") return "迷宫舒尔特 36";
-  if (layout === "wave") return "波浪舒尔特 36";
+  if (layout === "wave") return `波浪舒尔特 ${total}`;
   if (layout === "dual") return "双区舒尔特 36";
   if (layout === "breathe") return "呼吸舒尔特 36";
-  if (layout === "star") return "星轨舒尔特 36";
-  if (layout === "mixed") return "大小混排舒尔特 36";
+  if (layout === "star") return `星轨舒尔特 ${total}`;
+  if (layout === "mixed") return `大小混排舒尔特 ${size}×${size}`;
   return `舒尔特方格 ${size}×${size}`;
 }
 
@@ -2297,7 +2754,15 @@ function getProjectLabelHtml({
   if (followMode) return `舒尔特节奏跟练 <span>${size}×${size}</span>`;
   if (familyMode) return `经典亲子舒尔特 <span>${size}×${size}</span>`;
   if (shuffleInterval > 0) return `动态刷新舒尔特 <span>${size}×${size}</span>`;
+  if (layout === "blink") return `闪隐舒尔特 <span>${size}×${size}</span>`;
+  if (layout === "shift") return `移位舒尔特 <span>${size}×${size}</span>`;
   if (layout === "missing") return `缺失数字舒尔特 <span>${size}×${size}</span>`;
+  if (layout === "grid" && cellStyle === "peripheral") return `外围流光舒尔特 <span>${size}×${size}</span>`;
+  if (layout === "grid" && cellStyle === "distractors") return `干扰符号舒尔特 <span>${size}×${size}</span>`;
+  if (layout === "grid" && cellStyle === "scattered") return `错落数字舒尔特 <span>${size}×${size}</span>`;
+  if (layout === "grid" && cellStyle === "borderless") return `无边框舒尔特 <span>${size}×${size}</span>`;
+  if (layout === "grid" && cellStyle === "tilted") return `倾斜数字舒尔特 <span>${size}×${size}</span>`;
+  if (layout === "grid" && cellStyle === "outline-mix") return `空心实心舒尔特 <span>${size}×${size}</span>`;
   if (layout === "grid" && cellStyle === "checker-dark") return `高难棋盘舒尔特 <span>${size}×${size}</span>`;
   if (layout === "grid" && cellStyle === "checker") return `棋盘舒尔特 <span>${size}×${size}</span>`;
   if (layout === "alphabet") return "字母舒尔特 <span>A～Y</span>";
@@ -2306,19 +2771,19 @@ function getProjectLabelHtml({
   }
   if (layout === "radial") return `圆盘舒尔特 <span>${total}</span>`;
   if (layout === "hex") return "蜂巢舒尔特 <span>30</span>";
-  if (layout === "mosaic") return "变形舒尔特 <span>30</span>";
-  if (layout === "pebble") return `流体舒尔特 <span>1 → ${total}</span>`;
+  if (layout === "mosaic") return total === size * size ? `变形舒尔特 <span>${size}×${size}</span>` : "变形舒尔特 <span>30</span>";
+  if (layout === "pebble") return `流体舒尔特 <span>${size}×${size}</span>`;
   if (layout === "voronoi") return "变形舒尔特 <span>1 → 36</span>";
-  if (layout === "float") return "浮球舒尔特 <span>36</span>";
+  if (layout === "float") return total <= 25 ? `数字气泡舒尔特 <span>${total}</span>` : `浮球舒尔特 <span>${total}</span>`;
   if (layout === "spiral") {
     return `${rotation === "none" ? "螺旋舒尔特" : "旋转螺旋舒尔特"} <span>${total}</span>`;
   }
   if (layout === "maze") return "迷宫舒尔特 <span>36</span>";
-  if (layout === "wave") return "波浪舒尔特 <span>36</span>";
+  if (layout === "wave") return `波浪舒尔特 <span>${total}</span>`;
   if (layout === "dual") return "双区舒尔特 <span>36</span>";
   if (layout === "breathe") return "呼吸舒尔特 <span>36</span>";
-  if (layout === "star") return "星轨舒尔特 <span>36</span>";
-  if (layout === "mixed") return "大小混排舒尔特 <span>36</span>";
+  if (layout === "star") return `星轨舒尔特 <span>${total}</span>`;
+  if (layout === "mixed") return `大小混排舒尔特 <span>${size}×${size}</span>`;
   return `舒尔特方格 <span>${size}×${size}</span>`;
 }
 
@@ -2346,6 +2811,12 @@ function getNarrationText({
   if (layout === "missing") {
     return `${timeLimit}，找出缺失的数字。准备，开始！`;
   }
+  if (layout === "blink") {
+    return `数字会每${formatCompactNumber(blinkInterval)}秒短暂消失，请凭记忆继续查找。准备，开始！`;
+  }
+  if (layout === "shift") {
+    return `两个数字会每${formatCompactNumber(shiftInterval)}秒交换位置，请持续追踪。准备，开始！`;
+  }
   if (layout === "alphabet") {
     return `${timeLimit}，从${getTargetLabel(range.start, layout)}找到${getTargetLabel(range.end, layout)}。准备，开始！`;
   }
@@ -2361,16 +2832,6 @@ function getNarrationText({
   return `${timeLimit}，从${range.start}找到${range.end}。准备，开始！`;
 }
 
-function mulberry32(seed) {
-  return () => {
-    seed |= 0;
-    seed = (seed + 0x6d2b79f5) | 0;
-    let value = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
-    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
 function formatTime(ms) {
   const seconds = Math.floor(ms / 1000);
   const minutes = Math.floor(seconds / 60);
@@ -2379,6 +2840,37 @@ function formatTime(ms) {
 
 function formatCompactNumber(value) {
   return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(1)));
+}
+
+function createShiftedGrid(grid, seed) {
+  const next = [...grid];
+  const indexes = Array.from({ length: next.length }, (_, index) => index);
+  const random = mulberry32(Math.trunc(seed) ^ 0x53484946);
+  for (let index = indexes.length - 1; index > 0; index -= 1) {
+    const swapIndex = Math.floor(random() * (index + 1));
+    [indexes[index], indexes[swapIndex]] = [indexes[swapIndex], indexes[index]];
+  }
+  const first = indexes[0];
+  // Swap neighbors so the moving pair never travels through other numbers.
+  const columns = Math.round(Math.sqrt(next.length));
+  const neighbors = [first - columns, first + columns];
+  if (first % columns > 0) neighbors.push(first - 1);
+  if (first % columns < columns - 1) neighbors.push(first + 1);
+  const validNeighbors = neighbors.filter(index => index >= 0 && index < next.length);
+  const second = validNeighbors[Math.floor(random() * validNeighbors.length)];
+  [next[first], next[second]] = [next[second], next[first]];
+  return next;
+}
+
+function getBlinkNumberOpacity({ elapsedSeconds, interval, hiddenSeconds, disabled }) {
+  if (disabled) return 1;
+  const fadeSeconds = Math.min(0.2, hiddenSeconds / 4);
+  const hiddenStart = interval - hiddenSeconds;
+  const phase = elapsedSeconds % interval;
+  if (phase < hiddenStart - fadeSeconds) return 1;
+  if (phase < hiddenStart) return 1 - (phase - (hiddenStart - fadeSeconds)) / fadeSeconds;
+  if (phase < interval - fadeSeconds) return 0;
+  return (phase - (interval - fadeSeconds)) / fadeSeconds;
 }
 
 function getTargetRange(total, order) {
@@ -2403,14 +2895,14 @@ function getCellBackground(theme, cellStyle, row, col) {
 
 function getGridCellTextColor(theme, cellStyle, row, col, number, colorCount, startNumber) {
   if (number === startNumber) {
-    return cellStyle === "checker-dark" && (row + col) % 2 === 1 ? "#ff9b73" : theme.accent;
+    return cellStyle === "checker-dark" && (row + col) % 2 === 1 ? "#ff9b73" : (theme.startColor ?? theme.accent);
   }
   if (cellStyle === "checker-dark") return (row + col) % 2 === 1 ? "white" : theme.ink;
   return getNumberColor(theme, number, colorCount, startNumber);
 }
 
 function getNumberColor(theme, number, colorCount, startNumber) {
-  if (colorCount === 1 && number === startNumber) return theme.accent;
+  if (colorCount === 1 && number === startNumber) return theme.startColor ?? theme.accent;
   return theme.colors[number % colorCount];
 }
 
@@ -2427,618 +2919,6 @@ function mixHexColors(base, accent, accentRatio) {
       .padStart(2, "0"),
   );
   return `#${mixed.join("")}`;
-}
-
-function getRadialRingCounts(total) {
-  if (total === 36) return [6, 12, 18];
-  if (total === 25) return [5, 8, 12];
-  if (total === 16) return [4, 5, 7];
-  const inner = Math.max(4, Math.round(total * 0.18));
-  const middle = Math.max(6, Math.round(total * 0.32));
-  return [inner, middle, total - inner - middle];
-}
-
-function getRadialGeometry(total) {
-  const ringCounts = getRadialRingCounts(total);
-  const ringWidth = 48 / ringCounts.length;
-
-  return ringCounts
-    .flatMap((countInRing, ring) => {
-      const innerRadius = 8 + ring * ringWidth;
-      const outerRadius = innerRadius + ringWidth;
-      const angleOffset = ring % 2 === 0 ? -90 : -90 + 180 / countInRing;
-      return Array.from({ length: countInRing }, (_, indexInRing) => {
-        const startAngle = angleOffset + (360 / countInRing) * indexInRing;
-        const endAngle = angleOffset + (360 / countInRing) * (indexInRing + 1);
-        return {
-          ring,
-          startAngle,
-          endAngle,
-          innerRadius,
-          outerRadius,
-          labelRadius: (innerRadius + outerRadius) / 2,
-          labelAngle: (startAngle + endAngle) / 2,
-        };
-      });
-    })
-    .slice(0, total);
-}
-
-function getHexGeometry() {
-  const rows = 6;
-  const cols = 5;
-  const radius = 8.9;
-  const xStep = Math.sqrt(3) * radius;
-  const yStep = 1.5 * radius;
-  const rawCells = Array.from({ length: rows * cols }, (_, index) => {
-    const row = Math.floor(index / cols);
-    const col = index % cols;
-    return {
-      centerX: radius + col * xStep + (row % 2 === 1 ? xStep / 2 : 0),
-      centerY: radius + row * yStep,
-    };
-  });
-  const allPoints = rawCells.flatMap((cell) => getHexPoints(cell.centerX, cell.centerY, radius));
-  const minX = Math.min(...allPoints.map((point) => point.x));
-  const maxX = Math.max(...allPoints.map((point) => point.x));
-  const minY = Math.min(...allPoints.map((point) => point.y));
-  const maxY = Math.max(...allPoints.map((point) => point.y));
-  const scale = Math.min(94 / (maxX - minX), 96 / (maxY - minY));
-  const offsetX = (100 - (maxX - minX) * scale) / 2;
-  const offsetY = (104 - (maxY - minY) * scale) / 2;
-
-  return rawCells.map((cell) => {
-    const points = getHexPoints(cell.centerX, cell.centerY, radius).map((point) => ({
-      x: offsetX + (point.x - minX) * scale,
-      y: offsetY + (point.y - minY) * scale,
-    }));
-    return {
-      points: points.map((point) => `${point.x.toFixed(3)},${point.y.toFixed(3)}`).join(" "),
-      labelX: offsetX + (cell.centerX - minX) * scale,
-      labelY: offsetY + (cell.centerY - minY) * scale + 0.45,
-    };
-  });
-}
-
-function getHexPoints(centerX, centerY, radius) {
-  return Array.from({ length: 6 }, (_, index) => {
-    const angle = (Math.PI / 180) * (60 * index - 90);
-    return {
-      x: centerX + radius * Math.cos(angle),
-      y: centerY + radius * Math.sin(angle),
-    };
-  });
-}
-
-function getMosaicGeometry() {
-  const rows = 6;
-  const cols = 5;
-  const jitter = [
-    [0, 0],
-    [-1.4, 1.2],
-    [1.1, -0.8],
-    [-0.8, 1.4],
-    [1.2, -1.1],
-    [0, 0],
-    [0, 0],
-    [1.5, -1.2],
-    [-1.2, 1.3],
-    [1.4, 0.9],
-    [-1.1, -1.4],
-    [0, 0],
-    [0, 0],
-    [-1.1, 1.5],
-    [1.6, -1.1],
-    [-1.5, 0.8],
-    [1.1, 1.4],
-    [0, 0],
-    [0, 0],
-    [1.3, 1.1],
-    [-1.4, -1.3],
-    [1.2, 1.5],
-    [-1.6, -0.9],
-    [0, 0],
-    [0, 0],
-    [-1.5, -1.1],
-    [1.1, 1.4],
-    [-1.2, -1.5],
-    [1.5, 1.1],
-    [0, 0],
-    [0, 0],
-    [1.2, -1.4],
-    [-1.6, 1.1],
-    [1.5, -0.8],
-    [-1.1, 1.5],
-    [0, 0],
-    [0, 0],
-    [0, 0],
-    [0, 0],
-    [0, 0],
-    [0, 0],
-    [0, 0],
-  ];
-
-  const points = Array.from({ length: rows + 1 }, (_, row) =>
-    Array.from({ length: cols + 1 }, (_, col) => {
-      const baseX = 2.5 + (95 / cols) * col;
-      const baseY = 3.5 + (97 / rows) * row;
-      const isEdge = row === 0 || row === rows || col === 0 || col === cols;
-      const [dx, dy] = isEdge ? [0, 0] : jitter[row * (cols + 1) + col] ?? [0, 0];
-      return { x: baseX + dx * 1.75, y: baseY + dy * 1.75 };
-    }),
-  );
-
-  return Array.from({ length: rows * cols }, (_, index) => {
-    const row = Math.floor(index / cols);
-    const col = index % cols;
-    const corners = [
-      points[row][col],
-      points[row][col + 1],
-      points[row + 1][col + 1],
-      points[row + 1][col],
-    ];
-    const labelX = corners.reduce((sum, point) => sum + point.x, 0) / corners.length;
-    const labelY = corners.reduce((sum, point) => sum + point.y, 0) / corners.length + 0.55;
-    return {
-      points: corners.map((point) => `${point.x.toFixed(3)},${point.y.toFixed(3)}`).join(" "),
-      labelX,
-      labelY,
-    };
-  });
-}
-
-function getVoronoiGeometry(total, seed) {
-  const sites = getVoronoiSites(total, seed);
-  const boundary = [
-    { x: 0, y: 0 },
-    { x: 100, y: 0 },
-    { x: 100, y: 100 },
-    { x: 0, y: 100 },
-  ];
-
-  return sites.map((site, siteIndex) => {
-    const polygon = sites.reduce(
-      (currentPolygon, otherSite, otherIndex) =>
-        otherIndex === siteIndex || currentPolygon.length === 0
-          ? currentPolygon
-          : clipPolygonToVoronoiHalfPlane(currentPolygon, site, otherSite),
-      boundary,
-    );
-
-    return {
-      points: polygon.map((point) => `${point.x.toFixed(3)},${point.y.toFixed(3)}`).join(" "),
-      labelX: site.x,
-      labelY: site.y,
-    };
-  });
-}
-
-function getPebbleGeometry(total, seed) {
-  const sites = getPebbleSites(total, seed);
-  const boundary = [
-    { x: 1.5, y: 1.5 },
-    { x: 98.5, y: 1.5 },
-    { x: 98.5, y: 98.5 },
-    { x: 1.5, y: 98.5 },
-  ];
-
-  return sites.map((site, siteIndex) => {
-    const polygon = sites.reduce(
-      (current, other, otherIndex) =>
-        otherIndex === siteIndex || current.length === 0
-          ? current
-          : clipPolygonToVoronoiHalfPlane(current, site, other),
-      boundary,
-    );
-    const center = polygon.reduce(
-      (result, point) => ({ x: result.x + point.x / polygon.length, y: result.y + point.y / polygon.length }),
-      { x: 0, y: 0 },
-    );
-    return {
-      path: describeRoundedPolygon(polygon, 1.65),
-      labelX: center.x,
-      labelY: center.y,
-    };
-  });
-}
-
-function getPebbleSites(total, seed) {
-  const random = mulberry32(Math.trunc(seed) ^ 0x50454242);
-  const columns = Math.round(Math.sqrt(total));
-  const rows = Math.ceil(total / columns);
-  const stepX = 98 / columns;
-  const stepY = 98 / rows;
-  return Array.from({ length: total }, (_, index) => {
-    const row = Math.floor(index / columns);
-    const col = index % columns;
-    return {
-      x: 1 + stepX * (col + 0.5) + (random() - 0.5) * stepX * 0.46,
-      y: 1 + stepY * (row + 0.5) + (random() - 0.5) * stepY * 0.46,
-    };
-  });
-}
-
-function describeRoundedPolygon(points, radius) {
-  const rounded = points.map((point, index) => {
-    const previous = points[(index - 1 + points.length) % points.length];
-    const next = points[(index + 1) % points.length];
-    const beforeDistance = Math.hypot(point.x - previous.x, point.y - previous.y);
-    const afterDistance = Math.hypot(next.x - point.x, next.y - point.y);
-    const beforeOffset = Math.min(radius, beforeDistance * 0.24);
-    const afterOffset = Math.min(radius, afterDistance * 0.24);
-    return {
-      point,
-      before: {
-        x: point.x + ((previous.x - point.x) / beforeDistance) * beforeOffset,
-        y: point.y + ((previous.y - point.y) / beforeDistance) * beforeOffset,
-      },
-      after: {
-        x: point.x + ((next.x - point.x) / afterDistance) * afterOffset,
-        y: point.y + ((next.y - point.y) / afterDistance) * afterOffset,
-      },
-    };
-  });
-  return `${rounded
-    .map(
-      (corner, index) =>
-        `${index === 0 ? `M ${corner.before.x.toFixed(3)} ${corner.before.y.toFixed(3)}` : `L ${corner.before.x.toFixed(3)} ${corner.before.y.toFixed(3)}`} Q ${corner.point.x.toFixed(3)} ${corner.point.y.toFixed(3)} ${corner.after.x.toFixed(3)} ${corner.after.y.toFixed(3)}`,
-    )
-    .join(" ")} Z`;
-}
-
-function getVoronoiSites(total, seed) {
-  const random = mulberry32(Math.trunc(seed) ^ 0x564f524f);
-  const ringCounts = total === 36 ? [1, 7, 11, 17] : getRadialRingCounts(total);
-  const radii = ringCounts.length === 4 ? [0, 14, 27, 40] : ringCounts.map((_, index) => 8 + index * 16);
-
-  return ringCounts
-    .flatMap((count, ringIndex) => {
-      if (ringIndex === 0 && count === 1) {
-        return [{ x: 50 + (random() - 0.5) * 3, y: 50 + (random() - 0.5) * 3 }];
-      }
-
-      const angleStep = (Math.PI * 2) / count;
-      const ringOffset = random() * angleStep;
-      const radiusJitter = ringIndex === ringCounts.length - 1 ? 2.1 : 3.2;
-      return Array.from({ length: count }, (_, index) => {
-        const angleJitter = (random() - 0.5) * angleStep * 0.42;
-        const angle = ringOffset + index * angleStep + angleJitter;
-        const radius = radii[ringIndex] + (random() - 0.5) * radiusJitter * 2;
-        return {
-          x: 50 + Math.cos(angle) * radius,
-          y: 50 + Math.sin(angle) * radius,
-        };
-      });
-    })
-    .slice(0, total);
-}
-
-function clipPolygonToVoronoiHalfPlane(polygon, site, otherSite) {
-  const normalX = otherSite.x - site.x;
-  const normalY = otherSite.y - site.y;
-  const threshold =
-    (otherSite.x * otherSite.x + otherSite.y * otherSite.y - site.x * site.x - site.y * site.y) / 2;
-  const signedDistance = (point) => normalX * point.x + normalY * point.y - threshold;
-  const clipped = [];
-
-  for (let index = 0; index < polygon.length; index += 1) {
-    const start = polygon[index];
-    const end = polygon[(index + 1) % polygon.length];
-    const startDistance = signedDistance(start);
-    const endDistance = signedDistance(end);
-    const startInside = startDistance <= 0.000001;
-    const endInside = endDistance <= 0.000001;
-
-    if (startInside && endInside) {
-      clipped.push(end);
-      continue;
-    }
-
-    if (startInside !== endInside) {
-      const denominator = startDistance - endDistance;
-      const ratio = Math.abs(denominator) < 0.000001 ? 0 : startDistance / denominator;
-      clipped.push({
-        x: start.x + (end.x - start.x) * ratio,
-        y: start.y + (end.y - start.y) * ratio,
-      });
-    }
-
-    if (!startInside && endInside) clipped.push(end);
-  }
-
-  return clipped;
-}
-
-function getFloatGeometry(elapsedMs = 0) {
-  const positions = [
-    [15, 12],
-    [22, 20],
-    [31, 16],
-    [39, 20],
-    [53, 12],
-    [63, 9],
-    [85, 13],
-    [92, 9],
-    [18, 29],
-    [27, 31],
-    [36, 28],
-    [48, 34],
-    [59, 31],
-    [72, 28],
-    [84, 30],
-    [10, 44],
-    [24, 42],
-    [36, 39],
-    [54, 45],
-    [67, 41],
-    [81, 43],
-    [92, 41],
-    [15, 55],
-    [28, 54],
-    [42, 51],
-    [57, 56],
-    [73, 54],
-    [88, 55],
-    [9, 63],
-    [20, 63],
-    [34, 64],
-    [49, 63],
-    [63, 62],
-    [77, 63],
-    [89, 64],
-    [95, 34],
-  ];
-  const time = elapsedMs / 1000;
-
-  return positions.map(([baseX, baseY], index) => {
-    const amplitudeX = 0.42 + (index % 5) * 0.08;
-    const amplitudeY = 0.34 + (index % 4) * 0.07;
-    const speed = 0.82 + (index % 6) * 0.06;
-    const phase = index * 0.71;
-    const x = 50 + (baseX - 50) * 0.9;
-    const y = 43 + (baseY - 36) * 1.14;
-    return {
-      x: x + Math.sin(time * speed + phase) * amplitudeX,
-      y: y + Math.cos(time * (speed * 0.9) + phase) * amplitudeY,
-      radius: 4.15,
-    };
-  });
-}
-
-function getSpiralGeometry(total = 36, seed = 0) {
-  const innerRadius = 8;
-  const outerRadius = 45.8;
-  const radiusStep = total > 1 ? (outerRadius - innerRadius) / (total - 1) : 0;
-  const cellRadius = total <= 25 ? 3.3 : 3.95;
-  const angleStep = total <= 25 ? 0.9 : 0.82;
-  const isOrganic = total <= 25;
-  const random = mulberry32(Math.trunc(seed) ^ 0x53504952);
-  const geometry = [];
-
-  for (let index = 0; index < total; index += 1) {
-    const angleJitter = isOrganic ? Math.sin(index * 1.37) * 0.16 + (random() - 0.5) * 0.24 : 0;
-    const radialJitter = isOrganic
-      ? Math.sin(index * 2.03) * 1.7 + (random() - 0.5) * 3.6
-      : Math.sin(index * 1.7) * 0.55;
-    const baseAngle = -Math.PI / 2 + index * angleStep + angleJitter;
-    const baseRadius = innerRadius + index * radiusStep + radialJitter;
-    let point;
-
-    for (let attempt = 0; attempt < 9; attempt += 1) {
-      const direction = attempt % 2 === 0 ? 1 : -1;
-      const angleOffset = attempt === 0 ? 0 : direction * Math.ceil(attempt / 2) * 0.075;
-      const adjustedRadius = isOrganic ? clamp(baseRadius + attempt * 0.18, 6.8, 45.5) : baseRadius;
-      const angle = baseAngle + angleOffset;
-      const candidate = {
-        x: 50 + Math.cos(angle) * adjustedRadius,
-        y: 50 + Math.sin(angle) * adjustedRadius,
-        radius: cellRadius,
-      };
-      const hasClearance =
-        !isOrganic ||
-        geometry.every(
-          (existing) => Math.hypot(existing.x - candidate.x, existing.y - candidate.y) >= cellRadius * 2 + 0.7,
-        );
-      point = candidate;
-      if (hasClearance) break;
-    }
-
-    geometry.push(point);
-  }
-
-  return geometry;
-}
-
-function rotateSpiralGeometry(geometry, degrees) {
-  if (!degrees) return geometry;
-  const radians = (degrees * Math.PI) / 180;
-  const cosine = Math.cos(radians);
-  const sine = Math.sin(radians);
-  return geometry.map((point) => {
-    const offsetX = point.x - 50;
-    const offsetY = point.y - 50;
-    return {
-      ...point,
-      x: 50 + offsetX * cosine - offsetY * sine,
-      y: 50 + offsetX * sine + offsetY * cosine,
-    };
-  });
-}
-
-function describeSpiralGuide(geometry = getSpiralGeometry(), smooth = false) {
-  if (!smooth) {
-    return geometry
-      .map((point, index) => `${index === 0 ? "M" : "L"} ${point.x.toFixed(3)} ${point.y.toFixed(3)}`)
-      .join(" ");
-  }
-
-  return geometry.slice(0, -1).reduce((path, point, index) => {
-    const previous = geometry[Math.max(0, index - 1)];
-    const next = geometry[index + 1];
-    const following = geometry[Math.min(geometry.length - 1, index + 2)];
-    const control1X = point.x + (next.x - previous.x) / 6;
-    const control1Y = point.y + (next.y - previous.y) / 6;
-    const control2X = next.x - (following.x - point.x) / 6;
-    const control2Y = next.y - (following.y - point.y) / 6;
-    return `${path} C ${control1X.toFixed(3)} ${control1Y.toFixed(3)} ${control2X.toFixed(
-      3,
-    )} ${control2Y.toFixed(3)} ${next.x.toFixed(3)} ${next.y.toFixed(3)}`;
-  }, `M ${geometry[0].x.toFixed(3)} ${geometry[0].y.toFixed(3)}`);
-}
-
-function getMazeGeometry() {
-  const columns = [10, 26, 42, 58, 74, 90];
-  const rows = [12, 26, 40, 54, 68, 82];
-  const points = rows.flatMap((y, row) => {
-    const xs = row % 2 === 0 ? columns : [...columns].reverse();
-    return xs.map((x) => [x, y]);
-  });
-
-  return points.map(([x, y]) => ({
-    x,
-    y,
-    radius: 4.05,
-  }));
-}
-
-function describeMazeGuide() {
-  return getMazeGeometry()
-    .map((point, index) => `${index === 0 ? "M" : "L"} ${point.x.toFixed(3)} ${point.y.toFixed(3)}`)
-    .join(" ");
-}
-
-function getWaveGeometry() {
-  const columns = [10, 26, 42, 58, 74, 90];
-  const rows = [14, 28, 42, 56, 70, 84];
-  return rows.flatMap((baseY, row) =>
-    columns.map((x, col) => ({
-      x,
-      y: baseY + Math.sin((col / (columns.length - 1)) * Math.PI * 2 + row * 0.72) * 3.8,
-      radius: 4.05,
-      row,
-    })),
-  );
-}
-
-function describeWaveGuides() {
-  const geometry = getWaveGeometry();
-  return Array.from({ length: 6 }, (_, row) =>
-    geometry
-      .filter((point) => point.row === row)
-      .map((point, index) => `${index === 0 ? "M" : "L"} ${point.x.toFixed(3)} ${point.y.toFixed(3)}`)
-      .join(" "),
-  );
-}
-
-function getDualGeometry() {
-  const cellWidth = 14;
-  const cellHeight = 14.67;
-  const top = 6;
-  const leftX = 4;
-  const rightX = 54;
-  const buildZone = (zone, offsetX, colOffset) =>
-    Array.from({ length: 18 }, (_, index) => {
-      const row = Math.floor(index / 3);
-      const col = index % 3;
-      const x = offsetX + col * cellWidth;
-      const y = top + row * cellHeight;
-      return {
-        row,
-        col: col + colOffset,
-        x,
-        y,
-        width: cellWidth,
-        height: cellHeight,
-        labelX: x + cellWidth / 2,
-        labelY: y + cellHeight / 2 + 0.4,
-        zone,
-      };
-    });
-
-  return [...buildZone("left", leftX, 0), ...buildZone("right", rightX, 3)];
-}
-
-function getBreatheGeometry(elapsedMs = 0) {
-  const left = 4;
-  const top = 6;
-  const cellWidth = 92 / 6;
-  const cellHeight = 88 / 6;
-  const time = elapsedMs / 1000;
-
-  return Array.from({ length: 36 }, (_, index) => {
-    const row = Math.floor(index / 6);
-    const col = index % 6;
-    const speed = 1.75 + (index % 5) * 0.12;
-    const phase = index * 0.56;
-    const pulse = 1 + Math.sin(time * speed + phase) * 0.1;
-    return {
-      x: left + cellWidth * (col + 0.5),
-      y: top + cellHeight * (row + 0.5),
-      radius: 4.35 * pulse,
-    };
-  });
-}
-
-function getStarGeometry() {
-  const radii = [10, 17, 24, 31, 38, 42];
-  return Array.from({ length: 36 }, (_, index) => {
-    const arm = Math.floor(index / 6);
-    const step = index % 6;
-    const angle = ((arm * 60 - 96 + step * 13.5 + Math.sin(arm * 1.7) * 5) * Math.PI) / 180;
-    const radius = radii[step];
-    return {
-      x: 50 + Math.cos(angle) * radius,
-      y: 50 + Math.sin(angle) * radius,
-      radius: 3.35,
-    };
-  });
-}
-
-function describeStarPaths() {
-  const radii = [9, 17, 24, 31, 38, 43];
-  return Array.from({ length: 6 }, (_, arm) =>
-    radii
-      .map((radius, step) => {
-        const angle = ((arm * 60 - 96 + step * 13.5 + Math.sin(arm * 1.7) * 5) * Math.PI) / 180;
-        const x = 50 + Math.cos(angle) * radius;
-        const y = 50 + Math.sin(angle) * radius;
-        return `${step === 0 ? "M" : "L"} ${x.toFixed(3)} ${y.toFixed(3)}`;
-      })
-      .join(" "),
-  );
-}
-
-function describeStarGuides() {
-  return [
-    { rx: 19, ry: 12, rotate: -18 },
-    { rx: 32, ry: 22, rotate: 24 },
-    { rx: 43, ry: 32, rotate: -28 },
-  ];
-}
-
-function polarToCartesian(center, radius, angleDegrees) {
-  const angleRadians = (angleDegrees * Math.PI) / 180;
-  return {
-    x: center + radius * Math.cos(angleRadians),
-    y: center + radius * Math.sin(angleRadians),
-  };
-}
-
-function describeRadialSegment(geometry) {
-  const center = 50;
-  const outerStart = polarToCartesian(center, geometry.outerRadius, geometry.startAngle);
-  const outerEnd = polarToCartesian(center, geometry.outerRadius, geometry.endAngle);
-  const innerEnd = polarToCartesian(center, geometry.innerRadius, geometry.endAngle);
-  const innerStart = polarToCartesian(center, geometry.innerRadius, geometry.startAngle);
-  const largeArcFlag = geometry.endAngle - geometry.startAngle > 180 ? 1 : 0;
-
-  return [
-    `M ${outerStart.x.toFixed(3)} ${outerStart.y.toFixed(3)}`,
-    `A ${geometry.outerRadius} ${geometry.outerRadius} 0 ${largeArcFlag} 1 ${outerEnd.x.toFixed(3)} ${outerEnd.y.toFixed(3)}`,
-    `L ${innerEnd.x.toFixed(3)} ${innerEnd.y.toFixed(3)}`,
-    `A ${geometry.innerRadius} ${geometry.innerRadius} 0 ${largeArcFlag} 0 ${innerStart.x.toFixed(3)} ${innerStart.y.toFixed(3)}`,
-    "Z",
-  ].join(" ");
 }
 
 function parseArgs(argv) {
@@ -3058,16 +2938,6 @@ function parseArgs(argv) {
     }
   }
   return parsed;
-}
-
-function clamp(value, min, max) {
-  if (!Number.isFinite(value)) return min;
-  return Math.min(max, Math.max(min, Math.round(value)));
-}
-
-function clampDecimal(value, min, max) {
-  if (!Number.isFinite(value)) return min;
-  return Math.min(max, Math.max(min, value));
 }
 
 function sleep(ms) {

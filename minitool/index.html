@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f5f2ee">
+  <title>GridFox · 舒尔特挑战</title>
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="bar">
+      <button id="home" class="brand" type="button" aria-label="GridFox，返回首页"><span class="mark" aria-hidden="true"><i></i><b></b></span><span>Grid<span class="brand-fox">Fox</span></span></button>
+      <button id="rank-back" class="quiet rank-link" type="button" hidden><span aria-hidden="true">←</span> <span id="rank-back-label">返回首页</span></button>
+      <button id="rank-open" type="button" class="quiet rank-link" hidden><span aria-hidden="true">▤</span> 排行榜</button>
+    </header>
+    <section id="menu" aria-labelledby="title">
+      <div class="hero">
+        <div class="hero-copy">
+          <h1 id="title">舒尔特<br>挑战<span>.</span></h1>
+          <p>按顺序找数，挑战你的最快用时。</p>
+        </div>
+        <figure class="hero-board" aria-label="5 行 5 列的题盘示意">
+          <figcaption id="motif-direction">1 → 25</figcaption>
+          <div class="motif" aria-hidden="true">
+            <span>19</span><span>6</span><span>24</span><span>8</span><span>13</span>
+            <span>12</span><span class="motif-start">1</span><span>16</span><span class="motif-third">3</span><span>22</span>
+            <span>9</span><span>21</span><span>5</span><span>14</span><span>10</span>
+            <span>18</span><span>7</span><span>11</span><span>25</span><span>4</span>
+            <span class="motif-second">2</span><span>23</span><span>15</span><span>20</span><span>17</span>
+          </div>
+        </figure>
+      </div>
+      <div class="catalog">
+        <div class="section-title"><h2>选择玩法</h2><span id="mode-count"></span></div>
+        <div id="modes" class="modes" role="group" aria-label="选择玩法"></div>
+        <template id="mode-template">
+          <button type="button" class="mode" aria-pressed="false"><span class="mode-icon" aria-hidden="true"></span><span class="mode-copy"><strong></strong><small></small></span><span class="radio" aria-hidden="true"></span></button>
+        </template>
+        <div class="launch">
+          <div class="launch-meta"><span id="mode-meta">5 × 5 · 60 秒</span><span id="mode-best" aria-live="polite"></span></div>
+          <button id="start" class="primary" type="button" disabled>开始挑战 <span aria-hidden="true">→</span></button>
+        </div>
+      </div>
+    </section>
+    <section id="play" hidden aria-labelledby="play-title">
+      <div class="section-title"><h2 id="play-title" tabindex="-1"></h2><button id="quit" class="quiet" type="button">退出本局</button></div>
+      <div class="stats">
+        <div><span>用时</span><strong id="clock">0.0 秒</strong></div>
+        <div id="target-stat"><span>下一个</span><strong id="target">—</strong></div>
+        <div><span>进度</span><strong id="progress">0/25</strong></div>
+      </div>
+      <div class="progress-track" aria-hidden="true"><span id="progress-fill"></span></div>
+      <div class="board-wrap">
+        <div class="board" id="board" aria-label="舒尔特数字方格"></div>
+        <div id="countdown" class="countdown" aria-live="polite" hidden><span>马上开始</span><strong id="count">3</strong></div>
+      </div>
+      <p class="fine" id="play-note"></p>
+      <form id="missing-form" class="missing-form" hidden>
+        <label for="missing-answer">缺少哪个数字？</label>
+        <div class="missing-controls">
+          <input id="missing-answer" type="number" inputmode="numeric" min="1" max="25" step="1" required placeholder="1–25" aria-describedby="missing-feedback">
+          <button class="primary" type="submit">提交答案</button>
+        </div>
+        <p id="missing-feedback" class="fine" role="status"></p>
+      </form>
+    </section>
+    <section id="result" hidden aria-labelledby="result-title">
+      <div class="result-card">
+        <p class="eyebrow" id="result-mode"></p>
+        <h2 id="result-title" tabindex="-1"></h2>
+        <strong id="result-time" class="finish-time"></strong>
+        <p id="result-detail"></p>
+      </div>
+      <button id="submit" class="primary" type="button" hidden>提交公开成绩 <span aria-hidden="true">↗</span></button>
+      <p id="submit-note" class="fine" role="status" hidden></p>
+      <button id="again" class="secondary" type="button">再玩一局</button>
+      <button id="change" class="secondary" type="button">换个玩法</button>
+    </section>
+    <section id="rank" hidden aria-labelledby="rank-title">
+      <div class="rank-hero"><p class="eyebrow">舒尔特挑战</p><h2 id="rank-title" tabindex="-1">速度排行榜<span>.</span></h2><p>同一玩法内，用时越短排名越高。</p></div>
+      <p id="rank-preview" class="preview-note" hidden><strong>示例榜</strong> 以下为演示数据。正式成绩在小红书内提交。</p>
+      <label class="rank-label" for="rank-mode">玩法</label>
+      <select id="rank-mode"></select>
+      <div id="periods" class="periods" aria-label="榜单周期">
+        <button type="button" data-period="day" aria-pressed="true">今日</button>
+        <button type="button" data-period="week" aria-pressed="false">本周</button>
+        <button type="button" data-period="month" aria-pressed="false">本月</button>
+        <button type="button" data-period="all" aria-pressed="false">总榜</button>
+      </div>
+      <p id="my-rank" class="my-rank" hidden></p>
+      <p id="rank-status" class="fine" role="status"></p>
+      <button id="rank-retry" type="button" class="secondary" hidden>重试</button>
+      <ol id="rank-list" class="rank-list" aria-label="排名"></ol>
+    </section>
+  </main>
+</body>
+</html>

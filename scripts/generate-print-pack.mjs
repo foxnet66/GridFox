@@ -1,3 +1,4 @@
+import { createSeededGrid } from "../shared/grid.mjs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -59,7 +60,7 @@ function createPuzzles({ count, size, order, seed }) {
   const range = order === "desc" ? { start: total, end: 1 } : { start: 1, end: total };
   return Array.from({ length: count }, (_, index) => ({
     index: index + 1,
-    grid: createGrid(total, seed + index * 7919),
+    grid: createSeededGrid(total, seed + index * 7919),
     range,
   }));
 }
@@ -368,26 +369,6 @@ function createCdpClient(url) {
       socket.send(JSON.stringify({ id, method, params }));
       return new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
     },
-  };
-}
-
-function createGrid(total, seed) {
-  const random = mulberry32(seed);
-  const values = Array.from({ length: total }, (_, index) => index + 1);
-  for (let index = values.length - 1; index > 0; index -= 1) {
-    const swapIndex = Math.floor(random() * (index + 1));
-    [values[index], values[swapIndex]] = [values[swapIndex], values[index]];
-  }
-  return values;
-}
-
-function mulberry32(seed) {
-  return () => {
-    seed |= 0;
-    seed = (seed + 0x6d2b79f5) | 0;
-    let value = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
-    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
   };
 }
 

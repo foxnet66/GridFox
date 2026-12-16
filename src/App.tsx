@@ -1,3 +1,4 @@
+import { describeMazeGuide, getMazeGeometry, rotateRadialGeometry } from "../shared/layouts.mjs";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   DEFAULT_MODE,
@@ -42,6 +43,8 @@ type PlayStyleId =
   | "grid"
   | "checker"
   | "checker-hard"
+  | "blink"
+  | "shift"
   | "radial"
   | "radial-rotate"
   | "hex"
@@ -89,7 +92,6 @@ type SpiralCellGeometry = {
   y: number;
   radius: number;
 };
-type MazeCellGeometry = SpiralCellGeometry;
 type WaveCellGeometry = SpiralCellGeometry;
 type StarCellGeometry = SpiralCellGeometry & {
   orbit: number;
@@ -153,6 +155,22 @@ const PLAY_STYLES: PlayStyleOption[] = [
     name: "高难棋盘舒尔特",
     description: "深浅反差进阶挑战",
     layout: "checker-hard",
+    rotation: "none",
+  },
+  {
+    id: "blink",
+    label: "闪隐",
+    name: "闪隐舒尔特",
+    description: "数字周期消失，凭记忆继续",
+    layout: "blink",
+    rotation: "none",
+  },
+  {
+    id: "shift",
+    label: "移位",
+    name: "移位舒尔特",
+    description: "两个数字定时交换位置",
+    layout: "shift",
     rotation: "none",
   },
   {
@@ -269,6 +287,9 @@ const PLAY_STYLES: PlayStyleOption[] = [
   },
 ];
 
+const BLINK_PERIOD_MS = 4000;
+const BLINK_HIDE_MS = 2800;
+const BLINK_SHOW_MS = 3800;
 const INITIAL_SETTINGS = getInitialSettings();
 const DAILY_CHALLENGE = getDailyChallenge();
 
@@ -318,6 +339,9 @@ export default function App() {
   const breatheGeometry = useMemo(() => getBreatheGeometry(), []);
   const starGeometry = useMemo(() => getStarGeometry(), []);
   const mixedGeometry = useMemo(() => getMixedGeometry(), []);
+  const blinkPhase = elapsedMs % BLINK_PERIOD_MS;
+  const blinkHidden =
+    layout === "blink" && screen === "playing" && blinkPhase >= BLINK_HIDE_MS && blinkPhase < BLINK_SHOW_MS;
   const publishText = useMemo(
     () =>
       buildXiaohongshuPost({
@@ -349,6 +373,24 @@ export default function App() {
   useEffect(() => {
     if (screen !== "playing" || startedAt === null) return;
 
+    // Only a moving dial needs a new position on every frame.
+    if (layout !== "radial" || rotation === "none") {
+      let timeoutId: number;
+      const tick = () => {
+        const elapsed = performance.now() - startedAt;
+        setElapsedMs(elapsed);
+        let delay = 1000 - (elapsed % 1000);
+        if (layout === "blink") {
+          const phase = elapsed % BLINK_PERIOD_MS;
+          if (phase < BLINK_HIDE_MS) delay = Math.min(delay, BLINK_HIDE_MS - phase);
+          else if (phase < BLINK_SHOW_MS) delay = Math.min(delay, BLINK_SHOW_MS - phase);
+        }
+        timeoutId = window.setTimeout(tick, Math.ceil(delay));
+      };
+      tick();
+      return () => window.clearTimeout(timeoutId);
+    }
+
     let frameId = 0;
     const tick = () => {
       setElapsedMs(performance.now() - startedAt);
@@ -357,7 +399,15 @@ export default function App() {
 
     frameId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frameId);
-  }, [screen, startedAt]);
+  }, [screen, startedAt, layout, rotation]);
+
+  useEffect(() => {
+    if (screen !== "playing" || layout !== "shift") return;
+    const intervalId = window.setInterval(() => {
+      setGrid((currentGrid) => shiftGridPositions(currentGrid));
+    }, 5000);
+    return () => window.clearInterval(intervalId);
+  }, [layout, screen]);
 
   useEffect(() => {
     setBestMs(getBestTime(mode, order, layout, rotation, redBlackRule));
@@ -373,7 +423,7 @@ export default function App() {
     setOrder(nextOrder);
     setLayout(nextLayout);
     setRedBlackRule(nextRedBlackRule);
-    if (nextLayout === "grid") setRotation("none");
+    if (nextLayout === "grid" || nextLayout === "blink" || nextLayout === "shift") setRotation("none");
     if (
       nextLayout === "hex" ||
       nextLayout === "mosaic" ||
@@ -502,10 +552,38 @@ export default function App() {
 
   return (
     <main className={`app-shell theme-${theme}`}>
+      <header className="site-header">
+        <button className="site-brand" type="button" onClick={() => resetGame(mode, order, layout)}>
+          <span className="site-brand-mark" aria-hidden="true">GF</span>
+          <span>GridFox</span>
+        </button>
+        <div className="site-header-meta" aria-label="产品特点">
+          <span>专注力训练</span>
+          <span>成绩保存在本机</span>
+        </div>
+      </header>
+
+      <section className="site-hero" aria-labelledby="site-title">
+        <p className="site-eyebrow">VISUAL FOCUS LAB</p>
+        <h1 id="site-title">每天一局，训练更快的视觉搜索</h1>
+        <p className="site-intro">
+          从经典方格到闪隐、蜂巢与流体布局。选择一个玩法，盯住中心，用余光按顺序找到全部目标。
+        </p>
+        <div className="site-feature-row" aria-label="训练特点">
+          <span>无需登录</span>
+          <span>即时计时</span>
+          <span>{PLAY_STYLES.length} 种玩法</span>
+        </div>
+      </section>
+
       <section className="challenge-card" aria-label="GridFox 舒尔特方格挑战">
         <header className="topbar">
-          <button className="brand-button" type="button" onClick={() => resetGame(mode, order, layout)}>
-            GridFox
+          <div className="trainer-heading">
+            <span>互动训练器</span>
+            <strong>{activePlayStyle.name}</strong>
+          </div>
+          <button className="reset-button" type="button" onClick={() => resetGame(mode, order, layout)}>
+            重新开始
           </button>
         </header>
 
@@ -645,7 +723,15 @@ export default function App() {
           {screen === "playing" && (
             <>
               <span>下一个 {layout === "redblack" ? getRedBlackTargetLabel(target) : `数字 ${target}`}</span>
-              <span>保持节奏</span>
+              <span>
+                {layout === "blink"
+                  ? blinkHidden
+                    ? "凭记忆继续"
+                    : "记住数字位置"
+                  : layout === "shift"
+                  ? `${Math.max(1, Math.ceil((5000 - (elapsedMs % 5000)) / 1000))} 秒后移位`
+                  : "保持节奏"}
+              </span>
             </>
           )}
           {screen === "finished" && finishedRun && (
@@ -699,11 +785,45 @@ export default function App() {
               );
             })}
           </div>
-        ) : layout === "grid" || layout === "checker" || layout === "checker-hard" ? (
+        ) : layout === "shift" ? (
+          <div
+            className="shift-board"
+            ref={boardRef}
+            style={{ "--shift-size": mode.size } as CSSProperties}
+          >
+            {[...grid].sort((first, second) => first - second).map((number) => {
+              const index = grid.indexOf(number);
+              const row = Math.floor(index / mode.size);
+              const col = index % mode.size;
+              const completed = screen === "playing" && (order === "desc" ? number > target : number < target);
+              return (
+                <button
+                  className={`shift-cell ${getNumberAccentClass(number, colorCount, range.start)} ${
+                    completed ? "completed" : ""
+                  }`}
+                  key={number}
+                  type="button"
+                  onClick={() => handleCellClick(number, index)}
+                  disabled={screen !== "playing"}
+                  aria-label={`数字 ${number}`}
+                  style={
+                    {
+                      "--shift-row": row,
+                      "--shift-col": col,
+                      "--shift-size": mode.size,
+                    } as CSSProperties
+                  }
+                >
+                  {number}
+                </button>
+              );
+            })}
+          </div>
+        ) : layout === "grid" || layout === "checker" || layout === "checker-hard" || layout === "blink" ? (
           <div
             className={`grid-board ${layout === "checker" ? "checker-board" : ""} ${
               layout === "checker-hard" ? "checker-hard-board" : ""
-            }`}
+            } ${layout === "blink" ? `blink-board ${screen === "playing" ? "is-playing" : ""}` : ""}`}
             ref={boardRef}
             style={{ gridTemplateColumns: `repeat(${mode.size}, minmax(0, 1fr))` }}
           >
@@ -720,7 +840,7 @@ export default function App() {
                   disabled={screen !== "playing"}
                   aria-label={`数字 ${number}`}
                 >
-                  {number}
+                  <span>{number}</span>
                 </button>
               );
             })}
@@ -1276,6 +1396,10 @@ function buildXiaohongshuPost({
       ? "高难棋盘舒尔特"
       : layout === "checker"
       ? "棋盘舒尔特"
+      : layout === "blink"
+      ? "闪隐舒尔特"
+      : layout === "shift"
+      ? "移位舒尔特"
       : layout === "mixed"
       ? "大小混排舒尔特"
       : layout === "star"
@@ -1313,6 +1437,10 @@ function buildXiaohongshuPost({
       ? redBlackRule === "advanced"
         ? "今天做一个红黑进阶版：黑色从 1 升到 13，红色从 12 降到 1，两条序列交替查找。"
         : "今天做一个红黑交替版：黑 1、红 1、黑 2、红 2，依次找到最后的黑 13。"
+      : layout === "blink"
+      ? `今天做一个闪隐版：数字会周期性消失，请凭记忆从 ${range.start} 一路找到 ${range.end}。`
+      : layout === "shift"
+      ? `今天做一个移位版：每次只有两个数字交换位置，请持续追踪并从 ${range.start} 找到 ${range.end}。`
       : order === "desc"
       ? `今天做一个倒序版：从 ${range.start} 开始，按顺序一路找到 ${range.end}。`
       : `今天做一个计时版：从 ${range.start} 开始，按顺序一路找到 ${range.end}。`;
@@ -1327,6 +1455,10 @@ function buildXiaohongshuPost({
       ? "深浅棋盘会持续切换数字对比，更考验视觉适应和搜索稳定性。"
       : layout === "checker"
       ? "棋盘交替背景会干扰横竖扫描节奏，更考验视觉搜索稳定性。"
+      : layout === "blink"
+      ? "数字会周期性短暂消失，需要记住目标位置，并在看不见数字时继续寻找。"
+      : layout === "shift"
+      ? "每轮只有两个数字交换位置，需要持续追踪目标，不能只依赖最初记住的布局。"
       : layout === "mixed"
       ? "大小字号混排会干扰视觉优先级，更考验在不一致信息中快速定位目标。"
       : layout === "star"
@@ -1364,6 +1496,10 @@ function buildXiaohongshuPost({
       ? "#红黑舒尔特"
       : layout === "checker-hard" || layout === "checker"
       ? "#棋盘舒尔特"
+      : layout === "blink"
+      ? "#闪隐舒尔特"
+      : layout === "shift"
+      ? "#移位舒尔特"
       : layout === "dual"
       ? "#双区舒尔特"
       : layout === "mixed"
@@ -1423,6 +1559,10 @@ function getInitialSettings(): {
       ? "checker-hard"
       : layoutParam === "checker"
       ? "checker"
+      : layoutParam === "blink"
+      ? "blink"
+      : layoutParam === "shift"
+      ? "shift"
       : layoutParam === "mixed"
       ? "mixed"
       : layoutParam === "star"
@@ -1492,6 +1632,19 @@ function getActivePlayStyle(layout: ChallengeLayout, rotation: RotationSpeed): P
 
 function createChallengeNumbers(mode: GameMode, layout: ChallengeLayout): number[] {
   return isFixedLayout(layout) ? createNumbers(getChallengeTotal(mode, layout)) : createGrid(mode.size);
+}
+
+function shiftGridPositions(grid: number[]): number[] {
+  const next = [...grid];
+  const indexes = Array.from({ length: next.length }, (_, index) => index);
+  for (let index = indexes.length - 1; index > 0; index -= 1) {
+    const swapIndex = Math.floor(Math.random() * (index + 1));
+    [indexes[index], indexes[swapIndex]] = [indexes[swapIndex], indexes[index]];
+  }
+  const first = indexes[0];
+  const second = indexes[1];
+  [next[first], next[second]] = [next[second], next[first]];
+  return next;
 }
 
 function getSizeLabel(mode: GameMode, layout: ChallengeLayout): string {
@@ -1633,29 +1786,6 @@ function getSpiralGeometry(): SpiralCellGeometry[] {
 
 function describeSpiralGuide(): string {
   return getSpiralGeometry()
-    .map((point, index) => `${index === 0 ? "M" : "L"} ${point.x.toFixed(3)} ${point.y.toFixed(3)}`)
-    .join(" ");
-}
-
-function getMazeGeometry(): MazeCellGeometry[] {
-  const columns = [10, 26, 42, 58, 74, 90];
-  const rows = [12, 26, 40, 54, 68, 82];
-  const points = rows.flatMap((y, row) => {
-    const xs = row % 2 === 0 ? columns : [...columns].reverse();
-    return xs.map((x) => [x, y]);
-  });
-
-  return points.map(([x, y], index) => ({
-    row: Math.floor(index / 6),
-    col: index % 6,
-    x,
-    y,
-    radius: 4.05,
-  }));
-}
-
-function describeMazeGuide(): string {
-  return getMazeGeometry()
     .map((point, index) => `${index === 0 ? "M" : "L"} ${point.x.toFixed(3)} ${point.y.toFixed(3)}`)
     .join(" ");
 }
@@ -2031,13 +2161,4 @@ function getRotationDegrees(rotation: RotationSpeed, elapsedMs: number): number 
 
 function getRingRotationDegrees(rotation: RotationSpeed, elapsedMs: number, ring: number): number {
   return getRotationDegrees(rotation, elapsedMs);
-}
-
-function rotateRadialGeometry(geometry: RadialCellGeometry, degrees: number): RadialCellGeometry {
-  return {
-    ...geometry,
-    startAngle: geometry.startAngle + degrees,
-    endAngle: geometry.endAngle + degrees,
-    labelAngle: geometry.labelAngle + degrees,
-  };
 }
