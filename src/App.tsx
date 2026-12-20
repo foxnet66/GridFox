@@ -1,3 +1,4 @@
+import { editionFor, palette, foxMark } from "../shared/brand.mjs";
 import { describeMazeGuide, getMazeGeometry, rotateRadialGeometry } from "../shared/layouts.mjs";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
@@ -550,41 +551,36 @@ export default function App() {
     );
   }
 
+  const progress = useMemo(() => taps.filter(tap => tap.correct).length / total, [taps, total]);
+  const edition = editionFor(theme);
+  const colors = useMemo(() => edition && palette(edition), [edition]);
   return (
-    <main className={`app-shell theme-${theme}`}>
+    <main className={`app-shell theme-${theme}`} data-edition={edition && (edition.dark ? "dark" : "light")}
+      data-screen={screen} style={colors as CSSProperties}>
       <header className="site-header">
         <button className="site-brand" type="button" onClick={() => resetGame(mode, order, layout)}>
-          <span className="site-brand-mark" aria-hidden="true">GF</span>
-          <span>GridFox</span>
+          <span className="site-brand-mark" aria-hidden="true" dangerouslySetInnerHTML={{ __html: foxMark }} />
+          GridFox
         </button>
-        <div className="site-header-meta" aria-label="产品特点">
-          <span>专注力训练</span>
-          <span>成绩保存在本机</span>
-        </div>
+        <label className="theme-picker">
+          <i aria-hidden="true" />主题
+          <select aria-label="选择主题" value={theme} disabled={screen === "playing"}
+            onChange={event => setTheme(event.target.value as ThemeOption["id"])}>
+            {THEMES.map(item => <option value={item.id} key={item.id}>{item.label}</option>)}
+          </select>
+        </label>
       </header>
-
-      <section className="site-hero" aria-labelledby="site-title">
-        <p className="site-eyebrow">VISUAL FOCUS LAB</p>
-        <h1 id="site-title">每天一局，训练更快的视觉搜索</h1>
-        <p className="site-intro">
-          从经典方格到闪隐、蜂巢与流体布局。选择一个玩法，盯住中心，用余光按顺序找到全部目标。
-        </p>
-        <div className="site-feature-row" aria-label="训练特点">
-          <span>无需登录</span>
-          <span>即时计时</span>
-          <span>{PLAY_STYLES.length} 种玩法</span>
-        </div>
-      </section>
-
-      <section className="challenge-card" aria-label="GridFox 舒尔特方格挑战">
+      <section className="studio" aria-label="GridFox 舒尔特方格挑战">
+        <aside className="controls">
+          <div className="studio-heading">
+            <h1>舒尔特挑战<span>.</span></h1>
+            <p>选择玩法，按顺序点击目标。成绩保存在本机。</p>
+          </div>
         <header className="topbar">
           <div className="trainer-heading">
-            <span>互动训练器</span>
             <strong>{activePlayStyle.name}</strong>
           </div>
-          <button className="reset-button" type="button" onClick={() => resetGame(mode, order, layout)}>
-            重新开始
-          </button>
+          <span>{getSizeLabel(mode, layout)} · {activeOrder.name}</span>
         </header>
 
         <section className="quick-setup" aria-label="挑战设置">
@@ -594,6 +590,7 @@ export default function App() {
                 className={item.id === activePlayStyle.id ? "play-tab active" : "play-tab"}
                 key={item.id}
                 type="button"
+                aria-pressed={item.id === activePlayStyle.id}
                 onClick={() => applyPlayStyle(item)}
                 disabled={screen === "playing"}
               >
@@ -672,41 +669,17 @@ export default function App() {
                 ))}
               </div>
             </div>
-            <div className="quick-setting">
-              <span>主题</span>
-              <div className="option-switch" aria-label="选择主题">
-                {THEMES.map((item) => (
-                  <button
-                    className={item.id === theme ? "option-button active" : "option-button"}
-                    key={item.id}
-                    type="button"
-                    onClick={() => setTheme(item.id)}
-                    disabled={screen === "playing"}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <div className="play-summary">
-            <strong>{activePlayStyle.name}</strong>
-            <span>
-              {layout === "redblack"
-                ? `${getRedBlackRuleName(redBlackRule)} · 5x5 · 红黑双色`
-                : `${activeOrder.name} · ${getSizeLabel(mode, layout)} · ${colorCount} 色`}
-            </span>
           </div>
         </section>
-
+        </aside>
+        <div className="challenge-card">
         <div className="title-block">
-          <h1>
+          <h2>
             {titleParts.before}{" "}
             <span className={layout === "redblack" ? "sequence-black" : undefined}>{titleParts.start}</span>{" "}
             {titleParts.middle}{" "}
             <span className={layout === "redblack" ? "sequence-red" : undefined}>{titleParts.end}</span>
-          </h1>
+          </h2>
           <div className="timer-line" aria-live="polite">
             <strong>用时</strong>
             <time>{formatTime(screen === "finished" && finishedRun ? finishedRun.elapsedMs : elapsedMs)}</time>
@@ -742,6 +715,9 @@ export default function App() {
           )}
         </div>
 
+        <div className="round-progress" aria-hidden="true">
+          <span style={{width: `${screen === "finished" ? 100 : progress * 100}%`}} />
+        </div>
         <div className="actions">
           {screen === "ready" && (
             <button className="primary-action" type="button" onClick={startGame}>
@@ -831,6 +807,8 @@ export default function App() {
               const completed = screen === "playing" && (order === "desc" ? number > target : number < target);
               return (
                 <button
+                  data-start={(edition && number === range.start && colorCount === 1) || undefined}
+                  data-alt={(Math.floor(index / mode.size) + index % mode.size) % 2 === 1 || undefined}
                   className={`grid-cell ${getNumberAccentClass(number, colorCount, range.start)} ${
                     completed ? "completed" : ""
                   }`}
@@ -1319,7 +1297,7 @@ export default function App() {
           </section>
         )}
 
-        <footer className="share-caption">留下年龄和成绩，看看谁更快</footer>
+        </div>
 
         <section className="publish-assistant" aria-label="运营发布助手">
           <button
@@ -1594,10 +1572,10 @@ function getInitialSettings(): {
     layout === "radial" && ROTATION_SPEEDS.some((item) => item.id === rotationParam)
       ? (rotationParam as RotationSpeed)
       : "none";
-  const colorCountValue = Number(params.get("colors"));
+  const colorCountValue = Number(params.get("colors") ?? (editionFor(params.get("theme") ?? "porcelain") ? 1 : 4));
   const colorCount = COLOR_COUNTS.includes(colorCountValue as ColorCount) ? (colorCountValue as ColorCount) : 4;
   const themeParam = params.get("theme");
-  const theme = THEMES.some((item) => item.id === themeParam) ? (themeParam as ThemeOption["id"]) : "fresh";
+  const theme = THEMES.some((item) => item.id === themeParam) ? (themeParam as ThemeOption["id"]) : "porcelain";
   const normalizedMode = layout === "redblack" ? MODES[1] : mode;
   const normalizedOrder = layout === "redblack" ? "asc" : order;
   const normalizedColorCount = layout === "checker" || layout === "checker-hard" ? 1 : colorCount;

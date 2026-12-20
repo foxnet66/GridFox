@@ -1,3 +1,4 @@
+import { editions } from "../shared/brand.mjs";
 export type GameMode = {
   size: number;
   label: string;
@@ -51,7 +52,7 @@ export type RotationSpeedOption = {
 export type ColorCount = 1 | 2 | 4 | 8;
 
 export type ThemeOption = {
-  id: "fresh" | "ocean" | "vivid";
+  id: keyof typeof editions | "fresh" | "ocean" | "vivid";
   label: string;
 };
 
@@ -136,6 +137,7 @@ export const ROTATION_SPEEDS: RotationSpeedOption[] = [
 ];
 
 export const THEMES: ThemeOption[] = [
+  ...(Object.keys(editions) as (keyof typeof editions)[]).map(id => ({ id, label: editions[id].label })),
   { id: "fresh", label: "清爽" },
   { id: "ocean", label: "深海" },
   { id: "vivid", label: "活力" },

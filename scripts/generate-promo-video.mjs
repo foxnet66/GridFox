@@ -1,3 +1,5 @@
+import { editionFor } from "../shared/brand.mjs";
+import { renderPorcelain } from "./video/porcelain.mjs";
 import { createSeededGrid, mulberry32 } from "../shared/grid.mjs";
 import { describeMazeGuide, describeRadialSegment, getMazeGeometry, getRadialGeometry, polarToCartesian, rotateRadialGeometry } from "../shared/layouts.mjs";
 import { clamp, clampDecimal } from "./video/numbers.mjs";
@@ -382,6 +384,11 @@ const challengeDay = clamp(
   1,
   9999,
 );
+const edition = editionFor(themeName);
+if (edition && (!["missing", "grid", "alphabet"].includes(layout) || !["3:4", "9:16"].includes(aspect)
+  || !["plain", "checker"].includes(cellStyle) || voiceoverEnabled || familyMode || followMode || shuffleInterval)) {
+  throw new Error("GridFox editions support grid, checker, alphabet and missing in 3:4 or 9:16 without voice, family, follow or shuffle.");
+}
 const output = resolve(ROOT, args.output ?? DEFAULT_OUTPUT);
 const theme = themes[themeName] ?? themes.fresh;
 
@@ -474,8 +481,12 @@ try {
     const shiftProgressLinear = shiftRound === 0 ? 1 : clampDecimal(shiftPhase / 1.05, 0, 1);
     const shiftProgress = shiftProgressLinear * shiftProgressLinear * (3 - 2 * shiftProgressLinear);
     const framePath = resolve(framesDir, `frame-${String(frame).padStart(4, "0")}.png`);
-    const html =
-      second < demoSeconds
+    const html = edition
+      ? renderPorcelain({
+          grid, size: Math.sqrt(grid.length), answer: missingNumber, second, start: challengeStartSeconds,
+          duration, edition, aspect, layout, order, cellStyle, dynamicBackground,
+        })
+      : second < demoSeconds
         ? renderChallengeHtml({
             elapsedMs: second * 1000, timeUp: false, grid, theme, colorCount, size, order, layout,
             cellStyle, duration, midpointEffect: false, urgencySeconds: 0, rotation,

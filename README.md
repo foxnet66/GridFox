@@ -156,3 +156,16 @@ npm run video:check
 网页和小工具通过 `shared/grid.mjs` 随机出题。视频和 PDF 使用同一模块的 `createSeededGrid(total, seed)`，传入数字总数和种子即可复现题盘。网页与视频共用 `shared/layouts.mjs` 中的圆盘和迷宫坐标。视频专用布局位于 `scripts/video/geometry.mjs`。
 
 运行 `node --test scripts/layouts.test.mjs` 检查出题和布局，运行 `npm run video:check` 检查成片。
+
+### GridFox 品牌主题
+
+网页和小工具默认使用瓷白。在顶部切换到午夜蓝、森林绿或极简黑。网页也支持 `?theme=forest&size=5&colors=1`。主题颜色、材质变量和狐狸标志统一维护在 `shared/brand.mjs`。
+
+视频可选 `porcelain`、`midnight-blue`、`forest`、`carbon`。原有的 `midnight` 仍为旧版。新模板为单色数字，橙色标记起点或问号，适用于 `grid`、`grid --cell-style checker`、`alphabet` 和 `missing`。可用 `--order desc` 倒序。暂不支持配音、跟练、亲子及洗牌。找缺数在片尾揭晓答案，建议保留 2 秒片尾。
+
+```bash
+npm run video:promo -- --aspect 3:4 --theme porcelain --layout missing --size 5 --duration 30 --end-screen 2 --music-track foundation.mp3 --output dist/porcelain.mp4
+npm run video:promo -- --aspect 9:16 --theme midnight-blue --layout grid --cell-style checker --size 5 --order desc --duration 60 --music-track foundation.mp3 --output dist/midnight-blue.mp4
+node scripts/build-xhs-minitool.mjs
+node --test scripts/*.test.mjs
+```

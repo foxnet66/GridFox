@@ -1,3 +1,4 @@
+import { editions, foxMark, palette } from "../shared/brand.mjs";
 import { createGrid } from "../shared/grid.mjs";
 
 const modes = {
@@ -32,6 +33,19 @@ const rankCache = new Map();
 const bestTimes = new Map();
 const previewRank = !window.xhs;
 const previewPeriodOffsets = { day: 0, week: 750, month: 1340, all: 1910 };
+document.querySelector(".mark").innerHTML = foxMark;
+const picker = byId("edition");
+Object.entries(editions).forEach(([id, edition]) => picker.add(new Option(edition.label, id)));
+function applyEdition() {
+  const edition = editions[picker.value];
+  const root = document.documentElement;
+  Object.entries(palette(edition)).forEach(([key, value]) => root.style.setProperty(key, value));
+  root.style.colorScheme = edition.dark ? "dark" : "light";
+  document.querySelector('meta[name="theme-color"]').content = edition.shell;
+}
+picker.addEventListener("change", applyEdition);
+applyEdition();
+
 let activeSection = "menu";
 let rankOrigin = "menu";
 let selected = "classic";
@@ -44,6 +58,7 @@ let timer = 0;
 
 function show(section, focusId) {
   activeSection = section;
+  picker.hidden = section !== "menu";
   sections.forEach((name) => { byId(name).hidden = name !== section; });
   byId("home").hidden = section === "rank";
   rankBack.hidden = section !== "rank";
@@ -61,6 +76,7 @@ function chooseMode(modeKey) {
   const { first, step } = modes[modeKey];
   const missing = modeKey === "missing";
   selected = modeKey;
+  document.querySelector(".hero-copy p").textContent = modes[modeKey].description + "。";
   Array.from(modeList.children).forEach((button) => {
     button.setAttribute("aria-pressed", String(button.dataset.mode === modeKey));
   });
@@ -72,7 +88,7 @@ function chooseMode(modeKey) {
     const value = motifValues[index];
     tile.textContent = missing && value === 1 ? "?" : targetLabel(value, modeKey);
     const offset = missing ? -1 : (value - first) * step;
-    tile.classList.toggle("motif-start", offset === 0);
+    tile.classList.toggle("motif-start", missing ? value === 1 : offset === 0);
     tile.classList.toggle("motif-second", offset === 1);
     tile.classList.toggle("motif-third", offset === 2);
   });
